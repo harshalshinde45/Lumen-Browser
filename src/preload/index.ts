@@ -23,10 +23,13 @@ const lumenAPI: LumenAPI = {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.GET_STATE),
     create: (options) => ipcRenderer.invoke(IPC_CHANNELS.TABS.CREATE, options),
     close: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.CLOSE, tabId),
+    closeOthers: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.CLOSE_OTHERS, tabId),
+    closeToRight: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.CLOSE_TO_RIGHT, tabId),
     select: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SELECT, tabId),
     duplicate: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.DUPLICATE, tabId),
     pin: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.PIN, tabId),
     mute: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.MUTE, tabId),
+    suspend: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SUSPEND, tabId),
     reorder: (fromIndex, toIndex) => ipcRenderer.invoke(IPC_CHANNELS.TABS.REORDER, fromIndex, toIndex),
     restoreClosed: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.RESTORE_CLOSED),
     navigate: (tabId, rawInput, searchEngine) =>
@@ -35,6 +38,12 @@ const lumenAPI: LumenAPI = {
     goForward: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.GO_FORWARD, tabId),
     reload: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.RELOAD, tabId),
     stop: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.STOP, tabId),
+    createGroup: (tabIds, name, color) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TABS.CREATE_GROUP, tabIds, name, color),
+    updateGroup: (groupId, updates) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TABS.UPDATE_GROUP, groupId, updates),
+    deleteGroup: (groupId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.DELETE_GROUP, groupId),
+    assignGroup: (tabId, groupId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.ASSIGN_GROUP, tabId, groupId),
     setViewportBounds: (bounds: ViewportBounds) =>
       ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_VIEWPORT_BOUNDS, bounds),
     setViewportVisible: (visible: boolean) =>

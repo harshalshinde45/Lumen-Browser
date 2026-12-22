@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
-import { resolve } from 'path';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
 
 describe('Phase 1: Electron Desktop Browser Foundation (Live E2E)', () => {
+  const sessionDir = mkdtempSync(join(tmpdir(), 'lumen-phase1-e2e-'));
   let app: ElectronApplication;
   let page: Page;
   const consoleErrors: string[] = [];
@@ -12,7 +15,7 @@ describe('Phase 1: Electron Desktop Browser Foundation (Live E2E)', () => {
     const mainEntry = resolve(process.cwd(), 'out/main/index.js');
     app = await electron.launch({
       args: [mainEntry],
-      env: { ...process.env, NODE_ENV: 'production' },
+      env: { ...process.env, NODE_ENV: 'production', LUMEN_SESSION_DIR: sessionDir },
     });
     page = await app.firstWindow();
     page.on('console', (msg) => {
@@ -27,6 +30,7 @@ describe('Phase 1: Electron Desktop Browser Foundation (Live E2E)', () => {
 
   afterAll(async () => {
     if (app) await app.close();
+    rmSync(sessionDir, { recursive: true, force: true });
   });
 
   it('launches as a real desktop window with secure preload bridge and no Node leakage', async () => {

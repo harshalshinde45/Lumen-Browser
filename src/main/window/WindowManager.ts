@@ -1,20 +1,24 @@
-import { BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
 import { join } from 'path';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type { WindowState } from '@shared/types';
+import { SessionStore } from '../engine/SessionStore';
 import { TabManager } from '../engine/TabManager';
 
 export interface ManagedWindow {
   window: BrowserWindow;
   tabManager: TabManager;
+  isPrimary: boolean;
 }
 
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindow>();
 
-  public createMainWindow(): BrowserWindow {
+  public createMainWindow(options?: { restoreSession?: boolean }): BrowserWindow {
     const workArea = screen.getPrimaryDisplay().workAreaSize;
     const isMac = process.platform === 'darwin';
+    const isPrimary = this.windows.size === 0;
+    const shouldRestore = options?.restoreSession ?? isPrimary;
 
     const win = new BrowserWindow({
       width: Math.min(1480, workArea.width),
@@ -42,8 +46,11 @@ export class WindowManager {
     });
 
     const webContentsId = win.webContents.id;
-    const tabManager = new TabManager(win);
-    this.windows.set(webContentsId, { window: win, tabManager });
+    const sessionDir = process.env['LUMEN_SESSION_DIR'] || app.getPath('userData');
+    const sessionStore = shouldRestore ? new SessionStore(sessionDir) : null;
+
+    const tabManager = new TabManager(win, { sessionStore });
+    this.windows.set(webContentsId, { window: win, tabManager, isPrimary });
 
     const emitWindowState = () => {
       if (win.isDestroyed()) return;
@@ -96,5 +103,11 @@ export class WindowManager {
     return Array.from(this.windows.values())
       .map((m) => m.window)
       .filter((w) => !w.isDestroyed());
+  }
+
+  public persistAllSessions(): void {
+    for (const managed of this.windows.values()) {
+      managed.tabManager.persistNow();
+    }
   }
 }

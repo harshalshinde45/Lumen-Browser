@@ -1,5 +1,5 @@
 import type { IpcMainInvokeEvent } from 'electron';
-import type { ProfileMenuItem, ViewportBounds } from '@shared/types';
+import type { ProfileMenuItem, TabGroup, ViewportBounds } from '@shared/types';
 
 export function assertTrustedSender(event: IpcMainInvokeEvent, trustedWebContentsId: number): void {
   if (event.sender.id !== trustedWebContentsId) {
@@ -27,6 +27,11 @@ export function validateOptionalString(value: unknown, fieldName: string, maxLen
     throw new Error(`Invalid ${fieldName}: exceeds max length.`);
   }
   return value;
+}
+
+export function validateNullableString(value: unknown, fieldName: string, maxLength = 128): string | null {
+  if (value === null || value === undefined) return null;
+  return validateNonEmptyString(value, fieldName, maxLength);
 }
 
 export function validateBoolean(value: unknown, fieldName: string): boolean {
@@ -59,6 +64,7 @@ export function validateCreateTabOptions(value: unknown): {
   title?: string;
   isPinned?: boolean;
   workspaceId?: string;
+  groupId?: string | null;
   activate?: boolean;
 } {
   if (value === undefined || value === null) return {};
@@ -71,8 +77,28 @@ export function validateCreateTabOptions(value: unknown): {
     title: validateOptionalString(raw.title, 'title', 512),
     isPinned: raw.isPinned === undefined ? undefined : validateBoolean(raw.isPinned, 'isPinned'),
     workspaceId: validateOptionalString(raw.workspaceId, 'workspaceId', 128),
+    groupId: raw.groupId === undefined ? undefined : validateNullableString(raw.groupId, 'groupId', 128),
     activate: raw.activate === undefined ? undefined : validateBoolean(raw.activate, 'activate'),
   };
+}
+
+export function validateStringArray(value: unknown, fieldName: string, maxItems = 200): string[] {
+  if (!Array.isArray(value) || value.length > maxItems) {
+    throw new Error(`Invalid ${fieldName}: expected array.`);
+  }
+  return value.map((item, idx) => validateNonEmptyString(item, `${fieldName}[${idx}]`, 128));
+}
+
+export function validateGroupUpdates(value: unknown): Partial<Omit<TabGroup, 'id'>> {
+  if (!value || typeof value !== 'object') {
+    throw new Error('Invalid group updates: expected object.');
+  }
+  const raw = value as Record<string, unknown>;
+  const updates: Partial<Omit<TabGroup, 'id'>> = {};
+  if (raw.name !== undefined) updates.name = validateNonEmptyString(raw.name, 'group.name', 64);
+  if (raw.color !== undefined) updates.color = validateNonEmptyString(raw.color, 'group.color', 32);
+  if (raw.collapsed !== undefined) updates.collapsed = validateBoolean(raw.collapsed, 'group.collapsed');
+  return updates;
 }
 
 export function validateIndex(value: unknown, fieldName: string): number {

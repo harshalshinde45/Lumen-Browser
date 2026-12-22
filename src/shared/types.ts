@@ -4,6 +4,13 @@ export interface NavigationError {
   url: string;
 }
 
+export interface TabGroup {
+  id: string;
+  name: string;
+  color: string;
+  collapsed: boolean;
+}
+
 export interface TabState {
   id: string;
   title: string;
@@ -13,14 +20,18 @@ export interface TabState {
   isLoading: boolean;
   isMuted: boolean;
   isAudible: boolean;
+  isSuspended: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
   workspaceId: string;
+  groupId: string | null;
+  lastActiveAt: number;
   error: NavigationError | null;
 }
 
 export interface TabsSnapshot {
   tabs: TabState[];
+  groups: TabGroup[];
   activeTabId: string;
   canRestoreTab: boolean;
 }
@@ -65,6 +76,7 @@ export type ShortcutAction =
   | 'new-tab'
   | 'close-tab'
   | 'restore-closed-tab'
+  | 'bookmark-active'
   | 'reload'
   | 'stop'
   | 'go-back'
@@ -76,12 +88,22 @@ export type ShortcutAction =
 export interface LumenAPI {
   tabs: {
     getState: () => Promise<TabsSnapshot>;
-    create: (options?: { url?: string; title?: string; isPinned?: boolean; workspaceId?: string; activate?: boolean }) => Promise<TabsSnapshot>;
+    create: (options?: {
+      url?: string;
+      title?: string;
+      isPinned?: boolean;
+      workspaceId?: string;
+      groupId?: string | null;
+      activate?: boolean;
+    }) => Promise<TabsSnapshot>;
     close: (tabId: string) => Promise<TabsSnapshot>;
+    closeOthers: (tabId: string) => Promise<TabsSnapshot>;
+    closeToRight: (tabId: string) => Promise<TabsSnapshot>;
     select: (tabId: string) => Promise<TabsSnapshot>;
     duplicate: (tabId: string) => Promise<TabsSnapshot>;
     pin: (tabId: string) => Promise<TabsSnapshot>;
     mute: (tabId: string) => Promise<TabsSnapshot>;
+    suspend: (tabId: string) => Promise<TabsSnapshot>;
     reorder: (fromIndex: number, toIndex: number) => Promise<TabsSnapshot>;
     restoreClosed: () => Promise<TabsSnapshot>;
     navigate: (tabId: string, rawInput: string, searchEngine?: string) => Promise<TabsSnapshot>;
@@ -89,6 +111,10 @@ export interface LumenAPI {
     goForward: (tabId?: string) => Promise<TabsSnapshot>;
     reload: (tabId?: string) => Promise<TabsSnapshot>;
     stop: (tabId?: string) => Promise<TabsSnapshot>;
+    createGroup: (tabIds: string[], name: string, color?: string) => Promise<TabsSnapshot>;
+    updateGroup: (groupId: string, updates: Partial<Omit<TabGroup, 'id'>>) => Promise<TabsSnapshot>;
+    deleteGroup: (groupId: string) => Promise<TabsSnapshot>;
+    assignGroup: (tabId: string, groupId: string | null) => Promise<TabsSnapshot>;
     setViewportBounds: (bounds: ViewportBounds) => Promise<void>;
     setViewportVisible: (visible: boolean) => Promise<void>;
     openDevTools: (tabId?: string) => Promise<void>;

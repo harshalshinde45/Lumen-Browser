@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
   HistoryVisitEvent,
   NavigationError,
+  TabGroup,
   TabState,
   TabsSnapshot,
   ViewportBounds,
@@ -15,47 +16,67 @@ import {
   isSafeNavigationUrl,
   normalizeAddressInput,
 } from '@shared/url';
+import type { PersistedClosedTab, SessionStore } from './SessionStore';
 
 interface ManagedTab {
   state: TabState;
   view: WebContentsView | null;
-  /** True if the tab originally started on lumen://newtab before loading web URLs */
   hasInternalOrigin: boolean;
-  /** True when user pressed Back all the way from a web page back to lumen://newtab */
   isShowingInternalOrigin: boolean;
 }
 
-interface ClosedTabRecord {
-  url: string;
-  title: string;
-  favicon: string;
-  workspaceId: string;
-}
+const GROUP_COLORS = ['#7C5CFF', '#3B82F6', '#10B981', '#F59E0B', '#F43F5E', '#06B6D4'];
+const DEFAULT_IDLE_SUSPEND_MS = 15 * 60 * 1000; // 15 minutes
+const SUSPEND_CHECK_INTERVAL_MS = 60 * 1000; // 1 minute
 
 const mkTabId = (): string => `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const mkGroupId = (): string => `grp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+export interface TabManagerOptions {
+  partition?: string;
+  sessionStore?: SessionStore | null;
+  idleSuspendMs?: number;
+}
 
 export class TabManager {
   private readonly hostWindow: BrowserWindow;
   private readonly partition: string;
+  private readonly sessionStore: SessionStore | null;
+  private readonly idleSuspendMs: number;
+
   private tabs: ManagedTab[] = [];
-  private activeTabId: string;
-  private closedTabStack: ClosedTabRecord[] = [];
+  private groups: TabGroup[] = [];
+  private activeTabId: string = 'tab-home';
+  private closedTabStack: PersistedClosedTab[] = [];
   private viewportBounds: ViewportBounds = { x: 0, y: 0, width: 0, height: 0 };
   private viewportVisible = true;
   private isDestroyed = false;
 
-  constructor(hostWindow: BrowserWindow, partition = 'persist:lumen-default') {
-    this.hostWindow = hostWindow;
-    this.partition = partition;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private suspendInterval: ReturnType<typeof setInterval> | null = null;
 
-    const initialTab: ManagedTab = {
-      state: this.createDefaultTabState('tab-home', INTERNAL_NEWTAB_URL, 'New Tab', false, 'w-study'),
-      view: null,
-      hasInternalOrigin: true,
-      isShowingInternalOrigin: true,
-    };
-    this.tabs.push(initialTab);
-    this.activeTabId = initialTab.state.id;
+  constructor(hostWindow: BrowserWindow, options: TabManagerOptions = {}) {
+    this.hostWindow = hostWindow;
+    this.partition = options.partition || 'persist:lumen-default';
+    this.sessionStore = options.sessionStore ?? null;
+    this.idleSuspendMs = options.idleSuspendMs ?? DEFAULT_IDLE_SUSPEND_MS;
+
+    const restored = this.restoreSession();
+    if (!restored) {
+      const initialTab: ManagedTab = {
+        state: this.createDefaultTabState('tab-home', INTERNAL_NEWTAB_URL, 'New Tab', false, 'w-study', null),
+        view: null,
+        hasInternalOrigin: true,
+        isShowingInternalOrigin: true,
+      };
+      this.tabs.push(initialTab);
+      this.activeTabId = initialTab.state.id;
+    }
+
+    // Periodically suspend idle inactive tabs to keep RAM low
+    this.suspendInterval = setInterval(() => {
+      this.suspendIdleTabs();
+    }, SUSPEND_CHECK_INTERVAL_MS);
   }
 
   private createDefaultTabState(
@@ -63,7 +84,9 @@ export class TabManager {
     url: string,
     title: string,
     isPinned: boolean,
-    workspaceId: string
+    workspaceId: string,
+    groupId: string | null,
+    isSuspended = false
   ): TabState {
     return {
       id,
@@ -74,23 +97,103 @@ export class TabManager {
       isLoading: false,
       isMuted: false,
       isAudible: false,
+      isSuspended,
       canGoBack: false,
       canGoForward: false,
       workspaceId,
+      groupId,
+      lastActiveAt: Date.now(),
       error: null,
     };
+  }
+
+  private restoreSession(): boolean {
+    if (!this.sessionStore) return false;
+    const saved = this.sessionStore.load();
+    if (!saved || saved.tabs.length === 0) return false;
+
+    this.groups = saved.groups;
+    this.closedTabStack = saved.closedTabStack;
+    this.activeTabId = saved.activeTabId;
+
+    for (const rec of saved.tabs) {
+      const internal = isInternalUrl(rec.url);
+      const isActive = rec.id === saved.activeTabId;
+      // Restored inactive web tabs start suspended so startup stays fast with 20+ tabs
+      const shouldStartSuspended = !internal && !isActive;
+
+      const managed: ManagedTab = {
+        state: {
+          ...this.createDefaultTabState(
+            rec.id,
+            rec.url,
+            rec.title,
+            rec.isPinned,
+            rec.workspaceId,
+            rec.groupId,
+            shouldStartSuspended
+          ),
+          favicon: rec.favicon,
+        },
+        view: null,
+        hasInternalOrigin: internal,
+        isShowingInternalOrigin: internal,
+      };
+
+      this.tabs.push(managed);
+
+      if (isActive && !internal) {
+        this.wakeTab(managed);
+      }
+    }
+
+    return true;
+  }
+
+  private schedulePersist(): void {
+    if (!this.sessionStore || this.isDestroyed) return;
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      this.persistNow();
+    }, 250);
+  }
+
+  public persistNow(): void {
+    if (!this.sessionStore) return;
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    this.sessionStore.save({
+      version: 1,
+      activeTabId: this.activeTabId,
+      tabs: this.tabs.map((t) => ({
+        id: t.state.id,
+        url: t.state.url,
+        title: t.state.title,
+        favicon: t.state.favicon,
+        isPinned: t.state.isPinned,
+        workspaceId: t.state.workspaceId,
+        groupId: t.state.groupId,
+      })),
+      groups: this.groups.map((g) => ({ ...g })),
+      closedTabStack: this.closedTabStack.slice(0, 25),
+      savedAt: new Date().toISOString(),
+    });
   }
 
   public getSnapshot(): TabsSnapshot {
     return {
       tabs: this.tabs.map((t) => ({ ...t.state })),
+      groups: this.groups.map((g) => ({ ...g })),
       activeTabId: this.activeTabId,
       canRestoreTab: this.closedTabStack.length > 0,
     };
   }
 
-  private emitState(): void {
+  private emitState(persist = true): void {
     if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
+    if (persist) this.schedulePersist();
     this.hostWindow.webContents.send(IPC_CHANNELS.TABS.STATE_UPDATED, this.getSnapshot());
   }
 
@@ -125,17 +228,24 @@ export class TabManager {
     const wc = view.webContents;
     const tabId = managed.state.id;
 
-    // Security: never allow untrusted web content to navigate to unsafe protocols
+    if (managed.state.isMuted) {
+      wc.setAudioMuted(true);
+    }
+
     wc.on('will-navigate', (event, targetUrl) => {
       if (!isSafeNavigationUrl(targetUrl)) {
         event.preventDefault();
       }
     });
 
-    // Open target="_blank" / window.open() links as real tabs inside Lumen
     wc.setWindowOpenHandler(({ url }) => {
       if (isSafeNavigationUrl(url) && !isInternalUrl(url)) {
-        this.createTab({ url, activate: true, workspaceId: managed.state.workspaceId });
+        this.createTab({
+          url,
+          activate: true,
+          workspaceId: managed.state.workspaceId,
+          groupId: managed.state.groupId,
+        });
       }
       return { action: 'deny' };
     });
@@ -143,23 +253,23 @@ export class TabManager {
     wc.on('did-start-loading', () => {
       if (managed.isShowingInternalOrigin) return;
       managed.state.isLoading = true;
-      this.emitState();
+      this.emitState(false);
     });
 
     wc.on('did-stop-loading', () => {
       const currentUrl = wc.getURL();
-      // Ignore initial empty about:blank stop event while a real URL navigation is pending
       if ((!currentUrl || currentUrl === 'about:blank') && !isInternalUrl(managed.state.url) && !managed.state.error) {
         return;
       }
       managed.state.isLoading = false;
       this.syncNavCapabilities(managed);
-      this.emitState();
+      this.emitState(false);
     });
 
     wc.on('did-navigate', (_event, url) => {
       if (!url || url === 'about:blank') return;
       managed.isShowingInternalOrigin = false;
+      managed.state.isSuspended = false;
       managed.state.url = url;
       managed.state.error = null;
       if (!managed.state.title || managed.state.title === 'New Tab') {
@@ -167,7 +277,7 @@ export class TabManager {
       }
       this.syncNavCapabilities(managed);
       this.syncActiveViewVisibility();
-      this.emitState();
+      this.emitState(true);
       this.emitHistoryVisit(tabId, url, managed.state.title);
     });
 
@@ -175,14 +285,14 @@ export class TabManager {
       if (!isMainFrame || !url || url === 'about:blank') return;
       managed.state.url = url;
       this.syncNavCapabilities(managed);
-      this.emitState();
+      this.emitState(true);
     });
 
     wc.on('page-title-updated', (_event, title) => {
       if (managed.isShowingInternalOrigin) return;
       if (title && title.trim()) {
         managed.state.title = title.trim();
-        this.emitState();
+        this.emitState(true);
       }
     });
 
@@ -190,22 +300,21 @@ export class TabManager {
       if (managed.isShowingInternalOrigin) return;
       if (favicons && favicons.length > 0) {
         managed.state.favicon = favicons[0];
-        this.emitState();
+        this.emitState(true);
       }
     });
 
     wc.on('media-started-playing', () => {
       managed.state.isAudible = true;
-      this.emitState();
+      this.emitState(false);
     });
 
     wc.on('media-paused', () => {
       managed.state.isAudible = false;
-      this.emitState();
+      this.emitState(false);
     });
 
     wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      // Ignore ERR_ABORTED (-3), which occurs during normal redirects or Stop clicks
       if (!isMainFrame || errorCode === -3) return;
       const err: NavigationError = {
         code: errorCode,
@@ -216,10 +325,22 @@ export class TabManager {
       managed.state.isLoading = false;
       this.syncNavCapabilities(managed);
       this.syncActiveViewVisibility();
-      this.emitState();
+      this.emitState(false);
     });
 
     return view;
+  }
+
+  private wakeTab(managed: ManagedTab): void {
+    if (isInternalUrl(managed.state.url) || managed.isShowingInternalOrigin) return;
+    if (managed.view && !managed.view.webContents.isDestroyed()) return;
+
+    managed.view = this.createWebContentsView(managed);
+    managed.state.isSuspended = false;
+    managed.state.isLoading = true;
+    managed.state.error = null;
+    managed.state.lastActiveAt = Date.now();
+    void managed.view.webContents.loadURL(managed.state.url).catch(() => {});
   }
 
   private syncNavCapabilities(managed: ManagedTab): void {
@@ -249,7 +370,7 @@ export class TabManager {
         managed.view.webContents.close();
       }
     } catch {
-      // Ignore teardown race conditions during app shutdown
+      // Ignore teardown races
     }
     managed.view = null;
   }
@@ -267,6 +388,7 @@ export class TabManager {
         managed.state.id === this.activeTabId &&
         !isInternalUrl(managed.state.url) &&
         !managed.isShowingInternalOrigin &&
+        !managed.state.isSuspended &&
         !managed.state.error;
 
       if (shouldShow) {
@@ -293,6 +415,7 @@ export class TabManager {
     title?: string;
     isPinned?: boolean;
     workspaceId?: string;
+    groupId?: string | null;
     activate?: boolean;
   }): TabsSnapshot {
     const id = mkTabId();
@@ -304,6 +427,7 @@ export class TabManager {
     };
     const isInternal = isInternalUrl(normalized.url);
     const workspaceId = options?.workspaceId || 'w-study';
+    const groupId = options?.groupId ?? null;
 
     const managed: ManagedTab = {
       state: this.createDefaultTabState(
@@ -311,30 +435,46 @@ export class TabManager {
         normalized.url,
         options?.title || normalized.displayTitle,
         Boolean(options?.isPinned),
-        workspaceId
+        workspaceId,
+        groupId
       ),
       view: null,
       hasInternalOrigin: isInternal,
       isShowingInternalOrigin: isInternal,
     };
 
-    this.tabs.push(managed);
+    if (managed.state.isPinned) {
+      const firstUnpinned = this.tabs.findIndex((t) => !t.state.isPinned);
+      if (firstUnpinned === -1) this.tabs.push(managed);
+      else this.tabs.splice(firstUnpinned, 0, managed);
+    } else {
+      this.tabs.push(managed);
+    }
 
     if (options?.activate !== false) {
       this.activeTabId = id;
     }
 
     if (!isInternal) {
-      managed.view = this.createWebContentsView(managed);
-      managed.state.isLoading = true;
-      void managed.view.webContents.loadURL(normalized.url).catch(() => {
-        // did-fail-load handles user-visible error state
-      });
+      this.wakeTab(managed);
     }
 
     this.syncActiveViewVisibility();
-    this.emitState();
+    this.emitState(true);
     return this.getSnapshot();
+  }
+
+  private pushClosedRecord(target: ManagedTab): void {
+    if (isInternalUrl(target.state.url)) return;
+    this.closedTabStack = [
+      {
+        url: target.state.url,
+        title: target.state.title,
+        favicon: target.state.favicon,
+        workspaceId: target.state.workspaceId,
+      },
+      ...this.closedTabStack,
+    ].slice(0, 25);
   }
 
   public closeTab(tabId: string): TabsSnapshot {
@@ -344,66 +484,116 @@ export class TabManager {
     const target = this.tabs[idx];
 
     if (this.tabs.length === 1) {
-      // Last tab: reset cleanly to New Tab instead of closing the window
-      if (!isInternalUrl(target.state.url)) {
-        this.closedTabStack = [
-          {
-            url: target.state.url,
-            title: target.state.title,
-            favicon: target.state.favicon,
-            workspaceId: target.state.workspaceId,
-          },
-          ...this.closedTabStack,
-        ].slice(0, 25);
-      }
+      this.pushClosedRecord(target);
       this.destroyTabView(target);
       target.state = this.createDefaultTabState(
         target.state.id,
         INTERNAL_NEWTAB_URL,
         'New Tab',
         false,
-        target.state.workspaceId
+        target.state.workspaceId,
+        null
       );
       target.hasInternalOrigin = true;
       target.isShowingInternalOrigin = true;
       this.syncActiveViewVisibility();
-      this.emitState();
+      this.emitState(true);
       return this.getSnapshot();
     }
 
-    if (!isInternalUrl(target.state.url)) {
-      this.closedTabStack = [
-        {
-          url: target.state.url,
-          title: target.state.title,
-          favicon: target.state.favicon,
-          workspaceId: target.state.workspaceId,
-        },
-        ...this.closedTabStack,
-      ].slice(0, 25);
-    }
-
+    this.pushClosedRecord(target);
     this.destroyTabView(target);
     this.tabs.splice(idx, 1);
 
     if (this.activeTabId === tabId) {
       const nextIdx = Math.max(0, Math.min(idx - 1, this.tabs.length - 1));
-      this.activeTabId = this.tabs[nextIdx].state.id;
+      const nextTab = this.tabs[nextIdx];
+      this.activeTabId = nextTab.state.id;
+      nextTab.state.lastActiveAt = Date.now();
+      if (nextTab.state.isSuspended) {
+        this.wakeTab(nextTab);
+      }
     }
 
+    this.pruneEmptyGroups();
     this.syncActiveViewVisibility();
-    this.emitState();
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public closeOtherTabs(keepTabId: string): TabsSnapshot {
+    const keep = this.tabs.find((t) => t.state.id === keepTabId);
+    if (!keep) return this.getSnapshot();
+
+    const toClose = this.tabs.filter((t) => t.state.id !== keepTabId && !t.state.isPinned);
+    for (const tab of toClose) {
+      this.pushClosedRecord(tab);
+      this.destroyTabView(tab);
+    }
+
+    this.tabs = this.tabs.filter((t) => t.state.id === keepTabId || t.state.isPinned);
+    this.activeTabId = keep.state.id;
+    keep.state.lastActiveAt = Date.now();
+    if (keep.state.isSuspended) this.wakeTab(keep);
+
+    this.pruneEmptyGroups();
+    this.syncActiveViewVisibility();
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public closeTabsToRight(tabId: string): TabsSnapshot {
+    const idx = this.tabs.findIndex((t) => t.state.id === tabId);
+    if (idx === -1 || idx >= this.tabs.length - 1) return this.getSnapshot();
+
+    const rightTabs = this.tabs.slice(idx + 1).filter((t) => !t.state.isPinned);
+    const rightIds = new Set(rightTabs.map((t) => t.state.id));
+
+    for (const tab of rightTabs) {
+      this.pushClosedRecord(tab);
+      this.destroyTabView(tab);
+    }
+
+    this.tabs = this.tabs.filter((t) => !rightIds.has(t.state.id));
+    if (!this.tabs.some((t) => t.state.id === this.activeTabId)) {
+      this.activeTabId = this.tabs[Math.min(idx, this.tabs.length - 1)].state.id;
+    }
+
+    this.pruneEmptyGroups();
+    this.syncActiveViewVisibility();
+    this.emitState(true);
     return this.getSnapshot();
   }
 
   public selectTab(tabId: string): TabsSnapshot {
-    if (!this.tabs.some((t) => t.state.id === tabId)) {
-      return this.getSnapshot();
-    }
+    const target = this.tabs.find((t) => t.state.id === tabId);
+    if (!target) return this.getSnapshot();
+
     this.activeTabId = tabId;
+    target.state.lastActiveAt = Date.now();
+
+    // Expand group if user selects a tab inside a collapsed group
+    if (target.state.groupId) {
+      const grp = this.groups.find((g) => g.id === target.state.groupId);
+      if (grp && grp.collapsed) grp.collapsed = false;
+    }
+
+    if (target.state.isSuspended && !isInternalUrl(target.state.url)) {
+      this.wakeTab(target);
+    }
+
     this.syncActiveViewVisibility();
-    this.emitState();
+    this.emitState(true);
     return this.getSnapshot();
+  }
+
+  public selectTabByPosition(oneBasedPos: number): TabsSnapshot {
+    if (this.tabs.length === 0) return this.getSnapshot();
+    // Cmd+9 jumps to the last tab (standard Chrome/Arc/Firefox convention)
+    const targetIdx =
+      oneBasedPos === 9 ? this.tabs.length - 1 : Math.min(oneBasedPos - 1, this.tabs.length - 1);
+    if (targetIdx < 0) return this.getSnapshot();
+    return this.selectTab(this.tabs[targetIdx].state.id);
   }
 
   public switchRelativeTab(delta: 1 | -1): TabsSnapshot {
@@ -421,15 +611,27 @@ export class TabManager {
       title: src.state.title,
       isPinned: src.state.isPinned,
       workspaceId: src.state.workspaceId,
+      groupId: src.state.groupId,
       activate: true,
     });
   }
 
   public togglePinTab(tabId: string): TabsSnapshot {
-    const managed = this.tabs.find((t) => t.state.id === tabId);
-    if (!managed) return this.getSnapshot();
+    const idx = this.tabs.findIndex((t) => t.state.id === tabId);
+    if (idx === -1) return this.getSnapshot();
+    const [managed] = this.tabs.splice(idx, 1);
     managed.state.isPinned = !managed.state.isPinned;
-    this.emitState();
+    if (managed.state.isPinned) {
+      managed.state.groupId = null;
+      const firstUnpinned = this.tabs.findIndex((t) => !t.state.isPinned);
+      if (firstUnpinned === -1) this.tabs.push(managed);
+      else this.tabs.splice(firstUnpinned, 0, managed);
+    } else {
+      const firstUnpinned = this.tabs.findIndex((t) => !t.state.isPinned);
+      if (firstUnpinned === -1) this.tabs.push(managed);
+      else this.tabs.splice(firstUnpinned, 0, managed);
+    }
+    this.emitState(true);
     return this.getSnapshot();
   }
 
@@ -440,8 +642,53 @@ export class TabManager {
     if (managed.view && !managed.view.webContents.isDestroyed()) {
       managed.view.webContents.setAudioMuted(managed.state.isMuted);
     }
-    this.emitState();
+    this.emitState(false);
     return this.getSnapshot();
+  }
+
+  public suspendTab(tabId: string): TabsSnapshot {
+    const managed = this.tabs.find((t) => t.state.id === tabId);
+    if (!managed) return this.getSnapshot();
+    // Never suspend active tab, internal pages, or audible tabs
+    if (
+      managed.state.id === this.activeTabId ||
+      isInternalUrl(managed.state.url) ||
+      managed.state.isAudible ||
+      managed.state.isSuspended
+    ) {
+      return this.getSnapshot();
+    }
+    this.destroyTabView(managed);
+    managed.state.isSuspended = true;
+    managed.state.isLoading = false;
+    this.emitState(false);
+    return this.getSnapshot();
+  }
+
+  public suspendIdleTabs(now = Date.now()): number {
+    let suspendedCount = 0;
+    for (const managed of this.tabs) {
+      if (
+        managed.state.id === this.activeTabId ||
+        managed.state.isPinned ||
+        managed.state.isAudible ||
+        managed.state.isSuspended ||
+        isInternalUrl(managed.state.url) ||
+        !managed.view
+      ) {
+        continue;
+      }
+      if (now - managed.state.lastActiveAt >= this.idleSuspendMs) {
+        this.destroyTabView(managed);
+        managed.state.isSuspended = true;
+        managed.state.isLoading = false;
+        suspendedCount++;
+      }
+    }
+    if (suspendedCount > 0) {
+      this.emitState(false);
+    }
+    return suspendedCount;
   }
 
   public reorderTabs(fromIndex: number, toIndex: number): TabsSnapshot {
@@ -456,7 +703,7 @@ export class TabManager {
     }
     const [moved] = this.tabs.splice(fromIndex, 1);
     this.tabs.splice(toIndex, 0, moved);
-    this.emitState();
+    this.emitState(true);
     return this.getSnapshot();
   }
 
@@ -471,20 +718,87 @@ export class TabManager {
     });
   }
 
+  // ── Tab Groups ────────────────────────────────────────────────────────
+  public createGroup(tabIds: string[], name: string, color?: string): TabsSnapshot {
+    const validIds = new Set(tabIds.filter((id) => this.tabs.some((t) => t.state.id === id)));
+    if (validIds.size === 0) return this.getSnapshot();
+
+    const grp: TabGroup = {
+      id: mkGroupId(),
+      name: name.trim() || 'Group',
+      color: color || GROUP_COLORS[this.groups.length % GROUP_COLORS.length],
+      collapsed: false,
+    };
+    this.groups.push(grp);
+
+    for (const managed of this.tabs) {
+      if (validIds.has(managed.state.id) && !managed.state.isPinned) {
+        managed.state.groupId = grp.id;
+      }
+    }
+
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public updateGroup(groupId: string, updates: Partial<Omit<TabGroup, 'id'>>): TabsSnapshot {
+    const grp = this.groups.find((g) => g.id === groupId);
+    if (!grp) return this.getSnapshot();
+    if (typeof updates.name === 'string' && updates.name.trim()) grp.name = updates.name.trim();
+    if (typeof updates.color === 'string' && updates.color.trim()) grp.color = updates.color.trim();
+    if (typeof updates.collapsed === 'boolean') grp.collapsed = updates.collapsed;
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public deleteGroup(groupId: string): TabsSnapshot {
+    this.groups = this.groups.filter((g) => g.id !== groupId);
+    for (const managed of this.tabs) {
+      if (managed.state.groupId === groupId) {
+        managed.state.groupId = null;
+      }
+    }
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public assignTabToGroup(tabId: string, groupId: string | null): TabsSnapshot {
+    const managed = this.tabs.find((t) => t.state.id === tabId);
+    if (!managed || managed.state.isPinned) return this.getSnapshot();
+    if (groupId !== null && !this.groups.some((g) => g.id === groupId)) {
+      return this.getSnapshot();
+    }
+    managed.state.groupId = groupId;
+    this.pruneEmptyGroups();
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  private pruneEmptyGroups(): void {
+    const usedIds = new Set(this.tabs.map((t) => t.state.groupId).filter(Boolean));
+    this.groups = this.groups.filter((g) => usedIds.has(g.id));
+  }
+
+  // ── Navigation ────────────────────────────────────────────────────────
   public navigate(
     tabId: string,
     rawInput: string,
     searchEngineUrl: string = DEFAULT_SEARCH_ENGINE_URL
   ): TabsSnapshot {
-    const managed = this.tabs.find((t) => t.state.id === tabId) || this.tabs.find((t) => t.state.id === this.activeTabId);
+    const managed =
+      this.tabs.find((t) => t.state.id === tabId) ||
+      this.tabs.find((t) => t.state.id === this.activeTabId);
     if (!managed) return this.getSnapshot();
 
     const normalized = normalizeAddressInput(rawInput, searchEngineUrl);
     if (!normalized) return this.getSnapshot();
 
+    managed.state.lastActiveAt = Date.now();
+
     if (isInternalUrl(normalized.url)) {
       managed.isShowingInternalOrigin = true;
       managed.hasInternalOrigin = true;
+      managed.state.isSuspended = false;
       managed.state.url = normalized.url;
       managed.state.title = normalized.displayTitle;
       managed.state.favicon = '';
@@ -492,7 +806,7 @@ export class TabManager {
       managed.state.error = null;
       this.syncNavCapabilities(managed);
       this.syncActiveViewVisibility();
-      this.emitState();
+      this.emitState(true);
       return this.getSnapshot();
     }
 
@@ -501,18 +815,16 @@ export class TabManager {
     }
 
     managed.isShowingInternalOrigin = false;
+    managed.state.isSuspended = false;
     managed.state.url = normalized.url;
     managed.state.title = normalized.displayTitle;
     managed.state.isLoading = true;
     managed.state.error = null;
     this.syncNavCapabilities(managed);
     this.syncActiveViewVisibility();
-    this.emitState();
+    this.emitState(true);
 
-    void managed.view.webContents.loadURL(normalized.url).catch(() => {
-      // Handled via did-fail-load
-    });
-
+    void managed.view.webContents.loadURL(normalized.url).catch(() => {});
     return this.getSnapshot();
   }
 
@@ -527,7 +839,6 @@ export class TabManager {
       managed.state.error = null;
       nav.goBack();
     } else if (!managed.isShowingInternalOrigin && managed.hasInternalOrigin) {
-      // Return cleanly to lumen://newtab while keeping web history available for Forward
       managed.isShowingInternalOrigin = true;
       managed.state.url = INTERNAL_NEWTAB_URL;
       managed.state.title = 'New Tab';
@@ -536,7 +847,7 @@ export class TabManager {
       managed.state.error = null;
       this.syncNavCapabilities(managed);
       this.syncActiveViewVisibility();
-      this.emitState();
+      this.emitState(true);
     }
     return this.getSnapshot();
   }
@@ -552,11 +863,12 @@ export class TabManager {
       const currentEntry = nav.getEntryAtIndex(nav.getActiveIndex());
       managed.isShowingInternalOrigin = false;
       managed.state.url = currentEntry?.url || managed.view.webContents.getURL();
-      managed.state.title = currentEntry?.title || managed.view.webContents.getTitle() || getHostnameTitle(managed.state.url);
+      managed.state.title =
+        currentEntry?.title || managed.view.webContents.getTitle() || getHostnameTitle(managed.state.url);
       managed.state.error = null;
       this.syncNavCapabilities(managed);
       this.syncActiveViewVisibility();
-      this.emitState();
+      this.emitState(true);
     } else if (nav.canGoForward()) {
       managed.state.error = null;
       nav.goForward();
@@ -566,16 +878,22 @@ export class TabManager {
 
   public reload(tabId?: string): TabsSnapshot {
     const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
-    if (!managed || !managed.view || managed.view.webContents.isDestroyed() || managed.isShowingInternalOrigin) {
+    if (!managed || managed.isShowingInternalOrigin || isInternalUrl(managed.state.url)) {
+      return this.getSnapshot();
+    }
+    if (managed.state.isSuspended || !managed.view || managed.view.webContents.isDestroyed()) {
+      this.wakeTab(managed);
+      this.syncActiveViewVisibility();
+      this.emitState(false);
       return this.getSnapshot();
     }
     managed.state.error = null;
     managed.state.isLoading = true;
     this.syncActiveViewVisibility();
-    this.emitState();
+    this.emitState(false);
     if (managed.view.webContents.getURL() && managed.view.webContents.getURL() !== 'about:blank') {
       managed.view.webContents.reload();
-    } else if (!isInternalUrl(managed.state.url)) {
+    } else {
       void managed.view.webContents.loadURL(managed.state.url).catch(() => {});
     }
     return this.getSnapshot();
@@ -588,7 +906,7 @@ export class TabManager {
     }
     managed.view.webContents.stop();
     managed.state.isLoading = false;
-    this.emitState();
+    this.emitState(false);
     return this.getSnapshot();
   }
 
@@ -602,7 +920,6 @@ export class TabManager {
       }
       return;
     }
-    // Fallback for internal pages: toggle Chrome renderer DevTools in detached mode
     if (!this.hostWindow.isDestroyed()) {
       if (this.hostWindow.webContents.isDevToolsOpened()) {
         this.hostWindow.webContents.closeDevTools();
@@ -613,7 +930,16 @@ export class TabManager {
   }
 
   public destroy(): void {
+    this.persistNow();
     this.isDestroyed = true;
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (this.suspendInterval) {
+      clearInterval(this.suspendInterval);
+      this.suspendInterval = null;
+    }
     for (const managed of this.tabs) {
       this.destroyTabView(managed);
     }

@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, Download, Plus, FileText, Monitor, Package, Play, Users, X, Grip,
-  Folder, Pin, Trash2, Pencil
+  Folder, Pin, Trash2, Pencil, Moon
 } from 'lucide-react';
 import { isInternalUrl } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -20,12 +20,14 @@ export default function Sidebar() {
     bookmarks, addBookmark, toggleBookmarkPin,
     downloads,
   } = useContext(BrowserContext);
-  const { activeTab, navigateActiveTab, tabs, closeTab, selectTab, openTab, activeTabId } = useTabs();
+  const { activeTab, navigateActiveTab, tabs, groups, closeTab, selectTab, openTab, activeTabId, reorderTabs } = useTabs();
 
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [isAddingWorkspace, setIsAddingWorkspace] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
+  const [dragTabIdx, setDragTabIdx] = useState(null);
+  const groupColorMap = new Map((groups || []).map((g) => [g.id, g.color]));
   const isCollapsed = settings.isSidebarCollapsed;
   const sidebarWidth = settings.sidebarWidth || 240;
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
@@ -262,20 +264,31 @@ export default function Sidebar() {
         {/* Tabs */}
         {renderSectionHeader('Tabs', !isCollapsed, () => { openTab(settings.homepage || 'lumen://newtab', 'New Tab'); setActiveSidebarId('home'); })}
         <div className="space-y-0.5">
-          {tabs.map((tab) => (
+          {tabs.map((tab, idx) => (
             <div
               key={tab.id}
+              draggable
+              onDragStart={() => setDragTabIdx(idx)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragTabIdx !== null && dragTabIdx !== idx) reorderTabs(dragTabIdx, idx);
+                setDragTabIdx(null);
+              }}
+              onDragEnd={() => setDragTabIdx(null)}
               onClick={() => handleSelectTab(tab)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 window.lumen?.window?.showTabContextMenu?.(tab.id);
               }}
-              className="w-full flex items-center px-3 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-default group justify-between"
-              style={activeTabId === tab.id ? getActiveStyle() : { borderLeft: '2px solid transparent' }}
+              className={`w-full flex items-center px-3 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-default group justify-between ${tab.isSuspended ? 'opacity-65' : ''}`}
+              style={activeTabId === tab.id ? getActiveStyle() : { borderLeft: tab.groupId && groupColorMap.get(tab.groupId) ? `2px solid ${groupColorMap.get(tab.groupId)}` : '2px solid transparent' }}
               title={isCollapsed ? tab.title : undefined}
             >
               <div className="flex items-center min-w-0">
-                {tab.favicon ? (
+                {tab.isSuspended ? (
+                  <Moon size={12} className="shrink-0 text-[var(--text-muted)]" />
+                ) : tab.favicon ? (
                   <img
                     src={tab.favicon}
                     alt=""

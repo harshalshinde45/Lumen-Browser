@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef, useCallback } from 'rea
 import {
   ArrowLeft, ArrowRight, RotateCw, Plus, X, Lock, Unlock, Search, Star,
   History as HistoryIcon, Bookmark, Settings, SlidersHorizontal,
-  Loader2, Square, Volume2, VolumeX, Pin, Terminal
+  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -19,13 +19,14 @@ export default function Toolbar() {
   } = useContext(BrowserContext);
 
   const {
-    activeTab, activeTabId, tabs,
+    activeTab, activeTabId, tabs, groups,
     openTab, closeTab, selectTab,
     refreshTab, stopLoading,
     navigateActiveTab,
     goBack, goForward,
     canGoBack, canGoForward,
     toggleMuteTab, openDevTools,
+    reorderTabs, updateGroup,
   } = useTabs();
 
   const [inputValue, setInputValue] = useState('');
@@ -33,16 +34,16 @@ export default function Toolbar() {
   const [suggestions, setSuggestions] = useState([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
   const inputRef = useRef(null);
 
-  // Sync address bar with active tab URL
   useEffect(() => {
     if (!isFocused) {
       setInputValue(isInternalUrl(activeTab?.url) ? '' : activeTab.url);
     }
   }, [activeTab?.url, activeTabId, isFocused]);
 
-  // Build suggestions while typing
   useEffect(() => {
     if (isFocused && inputValue.trim()) {
       setSuggestions(buildSuggestions(inputValue, history, bookmarks));
@@ -54,7 +55,20 @@ export default function Toolbar() {
     }
   }, [inputValue, isFocused, history, bookmarks]);
 
-  // Listen for native Electron application-level shortcuts (Cmd/Ctrl+L, Cmd/Ctrl+T, etc.)
+  const isHttps = activeTab?.url?.startsWith('https://');
+  const isHttp = activeTab?.url?.startsWith('http://');
+  const isLumenProtocol = isInternalUrl(activeTab?.url);
+  const hasUrl = !isLumenProtocol && Boolean(activeTab?.url);
+  const isBookmarked = bookmarks.some((b) => b.url === activeTab?.url);
+
+  const handleBookmarkToggle = useCallback(() => {
+    if (!hasUrl || !activeTab) return;
+    const match = bookmarks.find((b) => b.url === activeTab.url);
+    if (match) removeBookmark(match.id);
+    else addBookmark({ title: activeTab.title || activeTab.url, url: activeTab.url, folder: 'General' });
+  }, [hasUrl, activeTab, bookmarks, removeBookmark, addBookmark]);
+
+  // Listen for native Electron application-level shortcuts
   useEffect(() => {
     if (!window.lumen?.window?.onShortcut) return;
     return window.lumen.window.onShortcut((action) => {
@@ -64,27 +78,16 @@ export default function Toolbar() {
       } else if (action === 'new-tab') {
         setActiveSidebarId('home');
         setTimeout(() => inputRef.current?.focus(), 40);
+      } else if (action === 'bookmark-active') {
+        handleBookmarkToggle();
       }
     });
-  }, [setActiveSidebarId]);
+  }, [setActiveSidebarId, handleBookmarkToggle]);
 
   const handleNewTab = useCallback(() => {
     openTab(settings.homepage || 'lumen://newtab', 'New Tab');
     setActiveSidebarId('home');
   }, [openTab, setActiveSidebarId, settings.homepage]);
-
-  const isHttps = activeTab?.url?.startsWith('https://');
-  const isHttp = activeTab?.url?.startsWith('http://');
-  const isLumenProtocol = isInternalUrl(activeTab?.url);
-  const hasUrl = !isLumenProtocol && Boolean(activeTab?.url);
-  const isBookmarked = bookmarks.some((b) => b.url === activeTab?.url);
-
-  const handleBookmarkToggle = () => {
-    if (!hasUrl) return;
-    const match = bookmarks.find((b) => b.url === activeTab.url);
-    if (match) removeBookmark(match.id);
-    else addBookmark({ title: activeTab.title || activeTab.url, url: activeTab.url, folder: 'General' });
-  };
 
   const navigate = useCallback(
     (rawValue) => {
@@ -181,6 +184,9 @@ export default function Toolbar() {
     }
   };
 
+  const groupMap = new Map((groups || []).map((g) => [g.id, g]));
+  const renderedGroups = new Set();
+
   const navBtn = (disabled, onClick, icon, title) => (
     <button
       onClick={onClick}
@@ -214,72 +220,127 @@ export default function Toolbar() {
     <div className="flex flex-col shrink-0 border-b border-[var(--border-color)] bg-[var(--bg-surface)]">
       {/* Main Toolbar Row */}
       <div className="h-14 flex items-center w-full justify-between gap-3 px-4 app-drag">
-        {/* Left: Scrollable tab strip */}
+        {/* Left: Scrollable tab strip with drag-and-drop reordering & tab groups */}
         <div className="flex items-center gap-1.5 min-w-0 app-no-drag">
-          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar max-w-[340px] py-1">
-            {tabs.map((tab) => {
+          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar max-w-[380px] py-1">
+            {tabs.map((tab, idx) => {
               const isActive = tab.id === activeTabId;
+              const group = tab.groupId ? groupMap.get(tab.groupId) : null;
+              const showGroupPill = group && !renderedGroups.has(group.id);
+              if (showGroupPill) renderedGroups.add(group.id);
+
+              // Hide non-active tabs when their group is collapsed
+              const hiddenByGroup = Boolean(group?.collapsed && !isActive);
+
               return (
-                <div
-                  key={tab.id}
-                  onClick={() => handleTabClick(tab)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    window.lumen?.window?.showTabContextMenu?.(tab.id);
-                  }}
-                  onAuxClick={(e) => {
-                    if (e.button === 1) closeTab(tab.id);
-                  }}
-                  title={tab.title}
-                  className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-default transition-all shrink-0 border ${
-                    isActive
-                      ? 'bg-[var(--bg-card)] border-[var(--border-accent)] text-[var(--text-primary)] shadow-sm'
-                      : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {tab.isLoading ? (
-                    <Loader2 size={11} className="animate-spin shrink-0 text-[var(--accent)]" />
-                  ) : tab.favicon ? (
-                    <img
-                      src={tab.favicon}
-                      alt=""
-                      className="w-3.5 h-3.5 object-contain shrink-0 rounded-sm"
-                      onError={(e) => { e.target.style.display = 'none'; }}
-                    />
-                  ) : (
-                    <div className="w-2 h-2 rounded-full shrink-0 bg-[var(--accent)]" />
-                  )}
-
-                  {tab.isPinned && <Pin size={10} className="shrink-0 text-[var(--accent)]" />}
-                  {!tab.isPinned && (
-                    <span className="truncate max-w-[110px] font-medium">{tab.title}</span>
-                  )}
-
-                  {(tab.isAudible || tab.isMuted) && (
+                <React.Fragment key={tab.id}>
+                  {showGroupPill && (
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleMuteTab(tab.id);
+                      onClick={() => updateGroup(group.id, { collapsed: !group.collapsed })}
+                      title={`${group.name} (${group.collapsed ? 'Click to expand' : 'Click to collapse'})`}
+                      className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold shrink-0 transition-opacity hover:opacity-90"
+                      style={{
+                        backgroundColor: `${group.color}22`,
+                        color: group.color,
+                        border: `1px solid ${group.color}55`,
                       }}
-                      title={tab.isMuted ? 'Unmute tab' : 'Mute tab'}
-                      className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
                     >
-                      {tab.isMuted ? <VolumeX size={11} /> : <Volume2 size={11} className="text-[var(--accent)]" />}
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: group.color }} />
+                      <span className="max-w-[70px] truncate">{group.name}</span>
                     </button>
                   )}
 
-                  {!tab.isPinned && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closeTab(tab.id);
+                  {!hiddenByGroup && (
+                    <div
+                      draggable
+                      onDragStart={(e) => {
+                        setDragIndex(idx);
+                        e.dataTransfer.effectAllowed = 'move';
                       }}
-                      className="p-0.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverIndex !== idx) setDragOverIndex(idx);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverIndex === idx) setDragOverIndex(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (dragIndex !== null && dragIndex !== idx) {
+                          reorderTabs(dragIndex, idx);
+                        }
+                        setDragIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      onClick={() => handleTabClick(tab)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        window.lumen?.window?.showTabContextMenu?.(tab.id);
+                      }}
+                      onAuxClick={(e) => {
+                        if (e.button === 1) closeTab(tab.id);
+                      }}
+                      title={tab.isSuspended ? `${tab.title} (Suspended to save memory)` : tab.title}
+                      className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-default transition-all shrink-0 border ${
+                        isActive
+                          ? 'bg-[var(--bg-card)] border-[var(--border-accent)] text-[var(--text-primary)] shadow-sm'
+                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      } ${tab.isSuspended ? 'opacity-65' : ''} ${
+                        dragOverIndex === idx && dragIndex !== idx ? 'ring-1 ring-[var(--accent)]' : ''
+                      }`}
+                      style={group ? { borderBottomColor: group.color, borderBottomWidth: 2 } : undefined}
                     >
-                      <X size={11} />
-                    </button>
+                      {tab.isLoading ? (
+                        <Loader2 size={11} className="animate-spin shrink-0 text-[var(--accent)]" />
+                      ) : tab.isSuspended ? (
+                        <Moon size={11} className="shrink-0 text-[var(--text-muted)]" />
+                      ) : tab.favicon ? (
+                        <img
+                          src={tab.favicon}
+                          alt=""
+                          className="w-3.5 h-3.5 object-contain shrink-0 rounded-sm"
+                          onError={(e) => { e.target.style.display = 'none'; }}
+                        />
+                      ) : (
+                        <div className="w-2 h-2 rounded-full shrink-0 bg-[var(--accent)]" />
+                      )}
+
+                      {tab.isPinned && <Pin size={10} className="shrink-0 text-[var(--accent)]" />}
+                      {!tab.isPinned && (
+                        <span className="truncate max-w-[110px] font-medium">{tab.title}</span>
+                      )}
+
+                      {(tab.isAudible || tab.isMuted) && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleMuteTab(tab.id);
+                          }}
+                          title={tab.isMuted ? 'Unmute tab' : 'Mute tab'}
+                          className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+                        >
+                          {tab.isMuted ? <VolumeX size={11} /> : <Volume2 size={11} className="text-[var(--accent)]" />}
+                        </button>
+                      )}
+
+                      {!tab.isPinned && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeTab(tab.id);
+                          }}
+                          className="p-0.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </div>
                   )}
-                </div>
+                </React.Fragment>
               );
             })}
           </div>
@@ -335,7 +396,7 @@ export default function Toolbar() {
                 <button
                   type="button"
                   onClick={handleBookmarkToggle}
-                  title={isBookmarked ? 'Remove bookmark' : 'Bookmark this page'}
+                  title={isBookmarked ? 'Remove bookmark' : 'Bookmark this page (Cmd/Ctrl+D)'}
                   className="ml-2 shrink-0 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   style={isBookmarked ? { color: 'var(--accent)' } : {}}
                 >
@@ -346,7 +407,7 @@ export default function Toolbar() {
           </form>
         </div>
 
-        {/* Right: Real Functional Tool Icons + Native Profile Menu + Window Controls */}
+        {/* Right: Tool Icons + Native Profile Menu + Window Controls */}
         <div className="flex items-center gap-0.5 shrink-0 app-no-drag">
           {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
           {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
@@ -374,7 +435,7 @@ export default function Toolbar() {
         </div>
       </div>
 
-      {/* Inline Omnibox Suggestions Drawer (flows cleanly above WebContentsView so it is NEVER occluded) */}
+      {/* Inline Omnibox Suggestions Drawer */}
       {showDropdown && suggestions.length > 0 && (
         <div
           className="px-4 pb-2.5 pt-1 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex justify-center app-no-drag"

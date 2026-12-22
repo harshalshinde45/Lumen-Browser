@@ -17,6 +17,16 @@ function sendShortcut(win: BrowserWindow | null, action: ShortcutAction): void {
 export function buildApplicationMenu(callbacks: MenuCallbacks): void {
   const isMac = process.platform === 'darwin';
 
+  const tabJumpItems: MenuItemConstructorOptions[] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => ({
+    label: num === 9 ? 'Select Last Tab' : `Select Tab ${num}`,
+    accelerator: `CmdOrCtrl+${num}`,
+    click: () => {
+      const win = callbacks.getFocusedWindow();
+      if (!win) return;
+      callbacks.getTabManager(win)?.selectTabByPosition(num);
+    },
+  }));
+
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -63,6 +73,15 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
             const win = callbacks.getFocusedWindow();
             if (!win) return;
             callbacks.getTabManager(win)?.restoreClosedTab();
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'Bookmark Current Page',
+          accelerator: 'CmdOrCtrl+D',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            sendShortcut(win, 'bookmark-active');
           },
         },
         { type: 'separator' },
@@ -170,6 +189,8 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
           },
         },
         { type: 'separator' },
+        ...tabJumpItems,
+        { type: 'separator' },
         {
           label: 'Toggle Developer Tools',
           accelerator: isMac ? 'Alt+Cmd+I' : 'Ctrl+Shift+I',
@@ -200,10 +221,40 @@ export function showNativeTabContextMenu(
   const tab = snap.tabs.find((t) => t.id === tabId);
   if (!tab) return;
 
+  const isWeb = !tab.url.startsWith('lumen://');
+  const isActive = snap.activeTabId === tabId;
+
+  const groupSubmenu: MenuItemConstructorOptions[] = [
+    {
+      label: 'New Group',
+      click: () => tabManager.createGroup([tabId], `Group ${snap.groups.length + 1}`),
+    },
+    ...(snap.groups.length > 0
+      ? [
+          { type: 'separator' as const },
+          ...snap.groups.map((g) => ({
+            label: g.name,
+            type: 'radio' as const,
+            checked: tab.groupId === g.id,
+            click: () => tabManager.assignTabToGroup(tabId, g.id),
+          })),
+        ]
+      : []),
+    ...(tab.groupId
+      ? [
+          { type: 'separator' as const },
+          {
+            label: 'Remove from Group',
+            click: () => tabManager.assignTabToGroup(tabId, null),
+          },
+        ]
+      : []),
+  ];
+
   const menu = Menu.buildFromTemplate([
     {
       label: 'Reload',
-      enabled: !tab.url.startsWith('lumen://'),
+      enabled: isWeb,
       click: () => tabManager.reload(tabId),
     },
     {
@@ -216,8 +267,30 @@ export function showNativeTabContextMenu(
     },
     {
       label: tab.isMuted ? 'Unmute Site' : 'Mute Site',
-      enabled: !tab.url.startsWith('lumen://'),
+      enabled: isWeb,
       click: () => tabManager.toggleMuteTab(tabId),
+    },
+    {
+      label: 'Suspend Tab (Save Memory)',
+      enabled: isWeb && !isActive && !tab.isSuspended,
+      click: () => tabManager.suspendTab(tabId),
+    },
+    { type: 'separator' },
+    {
+      label: 'Tab Group',
+      enabled: !tab.isPinned,
+      submenu: groupSubmenu,
+    },
+    { type: 'separator' },
+    {
+      label: 'Close Other Tabs',
+      enabled: snap.tabs.length > 1,
+      click: () => tabManager.closeOtherTabs(tabId),
+    },
+    {
+      label: 'Close Tabs to the Right',
+      enabled: snap.tabs.findIndex((t) => t.id === tabId) < snap.tabs.length - 1,
+      click: () => tabManager.closeTabsToRight(tabId),
     },
     { type: 'separator' },
     {

@@ -11,6 +11,7 @@ release/
 npm-debug.log*
 .vite/
 .eslintcache
+*.tsbuildinfo
 
 # OS files
 .DS_Store

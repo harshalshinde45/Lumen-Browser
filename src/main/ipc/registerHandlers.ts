@@ -8,10 +8,13 @@ import {
   validateBoolean,
   validateBounds,
   validateCreateTabOptions,
+  validateGroupUpdates,
   validateIndex,
   validateNonEmptyString,
+  validateNullableString,
   validateOptionalString,
   validateProfileMenuItems,
+  validateStringArray,
 } from './validators';
 
 function resolveManagedWindow(
@@ -43,6 +46,16 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     return tabManager.closeTab(validateNonEmptyString(tabId, 'tabId', 128));
   });
 
+  ipcMain.handle(IPC_CHANNELS.TABS.CLOSE_OTHERS, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.closeOtherTabs(validateNonEmptyString(tabId, 'tabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.CLOSE_TO_RIGHT, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.closeTabsToRight(validateNonEmptyString(tabId, 'tabId', 128));
+  });
+
   ipcMain.handle(IPC_CHANNELS.TABS.SELECT, (event, tabId: unknown) => {
     const { tabManager } = resolveManagedWindow(event, windowManager);
     return tabManager.selectTab(validateNonEmptyString(tabId, 'tabId', 128));
@@ -61,6 +74,11 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   ipcMain.handle(IPC_CHANNELS.TABS.MUTE, (event, tabId: unknown) => {
     const { tabManager } = resolveManagedWindow(event, windowManager);
     return tabManager.toggleMuteTab(validateNonEmptyString(tabId, 'tabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.SUSPEND, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.suspendTab(validateNonEmptyString(tabId, 'tabId', 128));
   });
 
   ipcMain.handle(IPC_CHANNELS.TABS.REORDER, (event, fromIndex: unknown, toIndex: unknown) => {
@@ -108,6 +126,39 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     return tabManager.stop(validateOptionalString(tabId, 'tabId', 128));
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.TABS.CREATE_GROUP,
+    (event, tabIds: unknown, name: unknown, color: unknown) => {
+      const { tabManager } = resolveManagedWindow(event, windowManager);
+      return tabManager.createGroup(
+        validateStringArray(tabIds, 'tabIds'),
+        validateNonEmptyString(name, 'name', 64),
+        validateOptionalString(color, 'color', 32)
+      );
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.TABS.UPDATE_GROUP, (event, groupId: unknown, updates: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.updateGroup(
+      validateNonEmptyString(groupId, 'groupId', 128),
+      validateGroupUpdates(updates)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.DELETE_GROUP, (event, groupId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.deleteGroup(validateNonEmptyString(groupId, 'groupId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.ASSIGN_GROUP, (event, tabId: unknown, groupId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.assignTabToGroup(
+      validateNonEmptyString(tabId, 'tabId', 128),
+      validateNullableString(groupId, 'groupId', 128)
+    );
+  });
+
   ipcMain.handle(IPC_CHANNELS.TABS.SET_VIEWPORT_BOUNDS, (event, bounds: unknown) => {
     const { tabManager } = resolveManagedWindow(event, windowManager);
     tabManager.setViewportBounds(validateBounds(bounds));
@@ -151,7 +202,7 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.NEW_WINDOW, (event) => {
     resolveManagedWindow(event, windowManager);
-    windowManager.createMainWindow();
+    windowManager.createMainWindow({ restoreSession: false });
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.SHOW_TAB_CONTEXT_MENU, (event, tabId: unknown) => {

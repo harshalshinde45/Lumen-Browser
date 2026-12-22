@@ -17,15 +17,19 @@ const FALLBACK_TABS = [
     isLoading: false,
     isMuted: false,
     isAudible: false,
+    isSuspended: false,
     canGoBack: false,
     canGoForward: false,
     workspaceId: 'w-study',
+    groupId: null,
+    lastActiveAt: Date.now(),
     error: null,
   },
 ];
 
 export function TabsProvider({ children, settings, onHistoryVisit }) {
   const [tabs, setTabs] = useState(FALLBACK_TABS);
+  const [groups, setGroups] = useState([]);
   const [activeTabId, setActiveTabId] = useState('tab-home');
   const [canRestoreTab, setCanRestoreTab] = useState(false);
 
@@ -37,11 +41,11 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
   const applySnapshot = useCallback((snapshot) => {
     if (!snapshot || !Array.isArray(snapshot.tabs)) return;
     setTabs(snapshot.tabs);
+    setGroups(Array.isArray(snapshot.groups) ? snapshot.groups : []);
     setActiveTabId(snapshot.activeTabId);
     setCanRestoreTab(Boolean(snapshot.canRestoreTab));
   }, []);
 
-  // Hydrate initial state and subscribe to Electron Main Process tab lifecycle events
   useEffect(() => {
     if (!isElectron) return;
 
@@ -83,140 +87,114 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
     [settings?.searchEngine]
   );
 
-  const selectTab = useCallback(
-    async (id) => {
-      if (!isElectron) {
-        setActiveTabId(id);
-        return;
-      }
-      const snap = await window.lumen.tabs.select(id);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const selectTab = useCallback(async (id) => {
+    if (!isElectron) { setActiveTabId(id); return; }
+    applySnapshot(await window.lumen.tabs.select(id));
+  }, [isElectron, applySnapshot]);
 
-  const openTab = useCallback(
-    async (url = INTERNAL_NEWTAB_URL, title = 'New Tab', isPinned = false, workspaceId = 'w-study') => {
-      if (!isElectron) return null;
-      const snap = await window.lumen.tabs.create({
-        url,
-        title,
-        isPinned,
-        workspaceId,
-        activate: true,
-      });
-      applySnapshot(snap);
-      return snap.activeTabId;
-    },
-    [isElectron, applySnapshot]
-  );
+  const openTab = useCallback(async (url = INTERNAL_NEWTAB_URL, title = 'New Tab', isPinned = false, workspaceId = 'w-study', groupId = null) => {
+    if (!isElectron) return null;
+    const snap = await window.lumen.tabs.create({ url, title, isPinned, workspaceId, groupId, activate: true });
+    applySnapshot(snap);
+    return snap.activeTabId;
+  }, [isElectron, applySnapshot]);
 
-  const closeTab = useCallback(
-    async (id) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.close(id);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const closeTab = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.close(id));
+  }, [isElectron, applySnapshot]);
 
-  const duplicateTab = useCallback(
-    async (id) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.duplicate(id);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const closeOtherTabs = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.closeOthers(id));
+  }, [isElectron, applySnapshot]);
+
+  const closeTabsToRight = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.closeToRight(id));
+  }, [isElectron, applySnapshot]);
+
+  const duplicateTab = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.duplicate(id));
+  }, [isElectron, applySnapshot]);
 
   const restoreClosedTab = useCallback(async () => {
     if (!isElectron) return;
-    const snap = await window.lumen.tabs.restoreClosed();
-    applySnapshot(snap);
+    applySnapshot(await window.lumen.tabs.restoreClosed());
   }, [isElectron, applySnapshot]);
 
-  const togglePinTab = useCallback(
-    async (id) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.pin(id);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const togglePinTab = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.pin(id));
+  }, [isElectron, applySnapshot]);
 
-  const toggleMuteTab = useCallback(
-    async (id) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.mute(id);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const toggleMuteTab = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.mute(id));
+  }, [isElectron, applySnapshot]);
 
-  const reorderTabs = useCallback(
-    async (fromIndex, toIndex) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.reorder(fromIndex, toIndex);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const suspendTab = useCallback(async (id) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.suspend(id));
+  }, [isElectron, applySnapshot]);
 
-  const navigateActiveTab = useCallback(
-    async (rawUrl, { searchEngine } = {}) => {
-      if (!isElectron || !rawUrl || !rawUrl.trim()) return;
-      const engine = searchEngine || settings?.searchEngine || DEFAULT_SEARCH_ENGINE_URL;
-      const snap = await window.lumen.tabs.navigate(activeTabId, rawUrl.trim(), engine);
-      applySnapshot(snap);
-    },
-    [isElectron, activeTabId, settings?.searchEngine, applySnapshot]
-  );
+  const reorderTabs = useCallback(async (fromIndex, toIndex) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.reorder(fromIndex, toIndex));
+  }, [isElectron, applySnapshot]);
 
-  const navigateTab = useCallback(
-    async (tabId, rawUrl, opts = {}) => {
-      if (!isElectron || !rawUrl || !rawUrl.trim()) return;
-      const engine = opts.searchEngine || settings?.searchEngine || DEFAULT_SEARCH_ENGINE_URL;
-      const snap = await window.lumen.tabs.navigate(tabId, rawUrl.trim(), engine);
-      applySnapshot(snap);
-    },
-    [isElectron, settings?.searchEngine, applySnapshot]
-  );
+  const createGroup = useCallback(async (tabIds, name, color) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.createGroup(tabIds, name, color));
+  }, [isElectron, applySnapshot]);
 
-  const goBack = useCallback(
-    async (tabId) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.goBack(tabId);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const updateGroup = useCallback(async (groupId, updates) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.updateGroup(groupId, updates));
+  }, [isElectron, applySnapshot]);
 
-  const goForward = useCallback(
-    async (tabId) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.goForward(tabId);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const deleteGroup = useCallback(async (groupId) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.deleteGroup(groupId));
+  }, [isElectron, applySnapshot]);
 
-  const refreshTab = useCallback(
-    async (tabId) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.reload(tabId);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const assignGroup = useCallback(async (tabId, groupId) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.assignGroup(tabId, groupId));
+  }, [isElectron, applySnapshot]);
 
-  const stopLoading = useCallback(
-    async (tabId) => {
-      if (!isElectron) return;
-      const snap = await window.lumen.tabs.stop(tabId);
-      applySnapshot(snap);
-    },
-    [isElectron, applySnapshot]
-  );
+  const navigateActiveTab = useCallback(async (rawUrl, { searchEngine } = {}) => {
+    if (!isElectron || !rawUrl || !rawUrl.trim()) return;
+    const engine = searchEngine || settings?.searchEngine || DEFAULT_SEARCH_ENGINE_URL;
+    applySnapshot(await window.lumen.tabs.navigate(activeTabId, rawUrl.trim(), engine));
+  }, [isElectron, activeTabId, settings?.searchEngine, applySnapshot]);
+
+  const navigateTab = useCallback(async (tabId, rawUrl, opts = {}) => {
+    if (!isElectron || !rawUrl || !rawUrl.trim()) return;
+    const engine = opts.searchEngine || settings?.searchEngine || DEFAULT_SEARCH_ENGINE_URL;
+    applySnapshot(await window.lumen.tabs.navigate(tabId, rawUrl.trim(), engine));
+  }, [isElectron, settings?.searchEngine, applySnapshot]);
+
+  const goBack = useCallback(async (tabId) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.goBack(tabId));
+  }, [isElectron, applySnapshot]);
+
+  const goForward = useCallback(async (tabId) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.goForward(tabId));
+  }, [isElectron, applySnapshot]);
+
+  const refreshTab = useCallback(async (tabId) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.reload(tabId));
+  }, [isElectron, applySnapshot]);
+
+  const stopLoading = useCallback(async (tabId) => {
+    if (!isElectron) return;
+    applySnapshot(await window.lumen.tabs.stop(tabId));
+  }, [isElectron, applySnapshot]);
 
   const setViewportBounds = useCallback((bounds) => {
     if (!isElectron) return;
@@ -241,15 +219,23 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
       value={{
         isElectron,
         tabs,
+        groups,
         activeTab,
         activeTabId,
         selectTab,
         openTab,
         closeTab,
+        closeOtherTabs,
+        closeTabsToRight,
         duplicateTab,
         togglePinTab,
         toggleMuteTab,
+        suspendTab,
         reorderTabs,
+        createGroup,
+        updateGroup,
+        deleteGroup,
+        assignGroup,
         refreshTab,
         stopLoading,
         navigateActiveTab,
