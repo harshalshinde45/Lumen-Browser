@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { Cloud, Sun, CloudRain, CloudSnow, Wind, Droplets } from 'lucide-react';
+import React, { useState, useEffect, useContext, useCallback } from 'react';
+import { Cloud, Sun, CloudRain, CloudSnow, Wind, Droplets, MapPin, RefreshCw, Check } from 'lucide-react';
+import { BrowserContext } from '../../context/BrowserContext';
 import GlassCard from '../ui/GlassCard';
 
 const WMO_CODE_MAP = {
@@ -17,33 +18,81 @@ const WMO_CODE_MAP = {
 };
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DEFAULT_CITY = { name: 'Pune, India', lat: 18.52, lon: 73.86 };
 
 export default function WeatherWidget() {
+  const { settings, updateSettings } = useContext(BrowserContext);
+  const city = settings.weatherCity || DEFAULT_CITY;
+
   const [weather, setWeather] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [editingCity, setEditingCity] = useState(false);
+  const [cityInput, setCityInput] = useState('');
+  const [cityError, setCityError] = useState('');
+
+  const fetchWeather = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,weathercode,windspeed_10m,relativehumidity_2m&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5`
+      );
+      const data = await res.json();
+      setWeather(data);
+    } catch {
+      setWeather(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [city.lat, city.lon]);
 
   useEffect(() => {
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=18.52&longitude=73.86&current=temperature_2m,weathercode,windspeed_10m,relativehumidity_2m&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=5')
-      .then(r => r.json())
-      .then(data => {
-        setWeather(data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
+    void fetchWeather();
+  }, [fetchWeather]);
 
-  if (loading) {
+  const handleSaveCity = async (e) => {
+    e.preventDefault();
+    if (!cityInput.trim()) return;
+    setCityError('');
+    try {
+      const res = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityInput.trim())}&count=1&language=en&format=json`
+      );
+      const data = await res.json();
+      const match = data?.results?.[0];
+      if (!match) {
+        setCityError('City not found');
+        return;
+      }
+      const label = [match.name, match.country].filter(Boolean).join(', ');
+      updateSettings({
+        weatherCity: { name: label, lat: match.latitude, lon: match.longitude },
+      });
+      setCityInput('');
+      setEditingCity(false);
+    } catch {
+      setCityError('Lookup failed');
+    }
+  };
+
+  if (loading && !weather) {
     return (
-      <GlassCard className="p-4 h-full flex items-center justify-center">
-        <div className="text-[var(--text-muted)] text-xs animate-pulse">Loading weather...</div>
+      <GlassCard className="p-4 h-full min-h-[210px] flex items-center justify-center">
+        <div className="text-[var(--text-secondary)] text-xs animate-pulse">Loading weather...</div>
       </GlassCard>
     );
   }
 
   if (!weather) {
     return (
-      <GlassCard className="p-4 h-full flex items-center justify-center">
-        <div className="text-[var(--text-muted)] text-xs">Weather unavailable</div>
+      <GlassCard className="p-4 h-full min-h-[210px] flex flex-col items-center justify-center gap-2">
+        <div className="text-[var(--text-secondary)] text-xs">Weather unavailable</div>
+        <button
+          type="button"
+          onClick={() => void fetchWeather()}
+          className="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border-color)] text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1"
+        >
+          <RefreshCw size={11} /> Retry
+        </button>
       </GlassCard>
     );
   }
@@ -56,28 +105,72 @@ export default function WeatherWidget() {
   const forecast = weather.daily;
 
   return (
-    <GlassCard className="p-4 h-full flex flex-col justify-between relative overflow-hidden">
+    <GlassCard className="p-4 h-full min-h-[210px] flex flex-col justify-between relative overflow-hidden">
       <div>
-        <h4 className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest mb-1">WEATHER</h4>
-        <div className="text-[11px] text-[var(--text-secondary)]">Pune, India</div>
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h3 className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+            Weather
+          </h3>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingCity((v) => !v);
+              setCityError('');
+            }}
+            aria-label="Change weather city"
+            title="Change location"
+            className="p-1 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+          >
+            <MapPin size={12} />
+          </button>
+        </div>
+
+        {editingCity ? (
+          <form onSubmit={handleSaveCity} className="space-y-1">
+            <div className="flex items-center gap-1">
+              <input
+                autoFocus
+                type="text"
+                aria-label="Enter city name"
+                value={cityInput}
+                onChange={(e) => setCityInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setEditingCity(false); }}
+                placeholder="City (e.g. Tokyo)..."
+                className="flex-1 min-w-0 h-7 px-2 rounded-[var(--radius-sm)] bg-[var(--bg-input)] border border-[var(--accent)] text-xs text-[var(--text-primary)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                aria-label="Save city"
+                className="h-7 w-7 flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--text-on-accent)] shrink-0"
+              >
+                <Check size={12} />
+              </button>
+            </div>
+            {cityError && <p className="text-[11px] text-red-400">{cityError}</p>}
+          </form>
+        ) : (
+          <div className="text-xs text-[var(--text-secondary)] truncate">{city.name}</div>
+        )}
       </div>
 
       <div className="flex items-center justify-between mt-2">
-        <div className="flex items-start">
-          <span className="text-4xl font-light text-[var(--text-primary)] tracking-tighter">{temp}°C</span>
-        </div>
+        <span className="text-3xl font-light text-[var(--text-primary)] tracking-tight tabular-nums">
+          {temp}°C
+        </span>
         <div className="flex flex-col items-end">
-          <Icon size={32} className="text-[var(--text-secondary)] mb-1" />
-          <span className="text-[10px] text-[var(--text-secondary)]">{label}</span>
+          <Icon size={26} aria-hidden="true" className="text-[var(--text-secondary)] mb-0.5" />
+          <span className="text-[11px] text-[var(--text-secondary)]">{label}</span>
         </div>
       </div>
 
-      <div className="flex gap-3 text-[var(--text-muted)] mt-1">
-        <div className="flex items-center gap-1">
-          <Wind size={11} /><span className="text-[9px]">{wind} km/h</span>
+      <div className="flex gap-3 text-[var(--text-secondary)] mt-1 tabular-nums">
+        <div className="flex items-center gap-1 text-[11px]">
+          <Wind size={12} aria-hidden="true" />
+          <span>{wind} km/h</span>
         </div>
-        <div className="flex items-center gap-1">
-          <Droplets size={11} /><span className="text-[9px]">{humidity}%</span>
+        <div className="flex items-center gap-1 text-[11px]">
+          <Droplets size={12} aria-hidden="true" />
+          <span>{humidity}%</span>
         </div>
       </div>
 
@@ -89,10 +182,10 @@ export default function WeatherWidget() {
             const dayLabel = DAY_LABELS[new Date(dateStr).getDay()];
             const maxT = Math.round(forecast.temperature_2m_max?.[i + 1] ?? 0);
             return (
-              <div key={dateStr} className="flex-1 flex flex-col items-center gap-1">
-                <span className="text-[9px] text-[var(--text-muted)]">{dayLabel}</span>
-                <DayIcon size={12} className="text-[var(--text-secondary)]" />
-                <span className="text-[9px] text-[var(--text-secondary)]">{maxT}°</span>
+              <div key={dateStr} className="flex-1 flex flex-col items-center gap-1 tabular-nums">
+                <span className="text-[11px] text-[var(--text-muted)]">{dayLabel}</span>
+                <DayIcon size={13} aria-hidden="true" className="text-[var(--text-secondary)]" />
+                <span className="text-[11px] text-[var(--text-secondary)]">{maxT}°</span>
               </div>
             );
           })}
