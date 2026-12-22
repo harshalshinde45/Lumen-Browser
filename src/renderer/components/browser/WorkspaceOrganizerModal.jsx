@@ -3,6 +3,7 @@ import { Sparkles, ArrowRight, Check, X } from 'lucide-react';
 import { suggestWorkspaceOrganization } from '@shared/workspaceClassifier';
 import { BrowserContext } from '../../context/BrowserContext';
 import useTabs from '../../hooks/useTabs';
+import Button from '../ui/Button';
 
 export default function WorkspaceOrganizerModal({ isOpen, onClose }) {
   const { workspaces } = useContext(BrowserContext);
@@ -32,85 +33,73 @@ export default function WorkspaceOrganizerModal({ isOpen, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Organize Tabs into Workspaces"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-[var(--border-color)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-[var(--radius-lg)] border border-[var(--border-hover)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-[var(--border-color)] flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Sparkles size={15} style={{ color: 'var(--accent)' }} />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+              <Sparkles size={15} aria-hidden="true" className="text-[var(--accent)]" />
               Organize Tabs into Workspaces
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
               Review domain-based suggestions — nothing moves until you approve.
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          >
+          <Button variant="icon" size="sm" onClick={onClose} aria-label="Close modal">
             <X size={14} />
-          </button>
+          </Button>
         </div>
 
         <div className="p-5 max-h-80 overflow-y-auto custom-scrollbar space-y-2.5">
           {appliedCount > 0 && (
-            <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400">
+            <div role="status" className="px-3 py-2 rounded-[var(--radius-md)] bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-500">
               Moved {appliedCount} {appliedCount === 1 ? 'tab' : 'tabs'} into suggested workspaces.
             </div>
           )}
 
           {suggestions.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--text-muted)]">
+            <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
               All open tabs are already organized in matching workspaces.
             </div>
           ) : (
             suggestions.map((s) => (
               <div
                 key={s.tabId}
-                className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] flex items-center justify-between gap-3"
+                className="p-3 rounded-[var(--radius-md)] border border-[var(--border-color)] bg-[var(--bg-card)] flex items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                  <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                     {s.tabTitle}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[var(--text-muted)]">
+                  <div className="flex items-center gap-1.5 mt-1 text-xs text-[var(--text-secondary)]">
                     <span>{workspaceLabel(s.fromWorkspaceId)}</span>
-                    <ArrowRight size={10} />
+                    <ArrowRight size={11} aria-hidden="true" />
                     <span className="font-semibold text-[var(--accent)]">{s.toWorkspaceLabel}</span>
                     <span>· {s.reason}</span>
                   </div>
                 </div>
-                <button
-                  onClick={() => void handleApplyOne(s)}
-                  className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] hover:border-[var(--accent)] text-[11px] font-medium text-[var(--text-primary)] shrink-0"
-                >
+                <Button variant="secondary" size="sm" onClick={() => void handleApplyOne(s)}>
                   Move
-                </button>
+                </Button>
               </div>
             ))
           )}
         </div>
 
         <div className="px-5 py-3 border-t border-[var(--border-color)] flex items-center justify-end gap-2">
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-          >
-            Close
-          </button>
+          <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
           {suggestions.length > 0 && (
-            <button
-              onClick={() => void handleApplyAll()}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white flex items-center gap-1.5 hover:opacity-90"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
+            <Button variant="primary" size="sm" onClick={() => void handleApplyAll()}>
               <Check size={13} /> Apply All ({suggestions.length})
-            </button>
+            </Button>
           )}
         </div>
       </div>
