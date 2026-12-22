@@ -29,7 +29,7 @@ function Row({ label, description, children }) {
 }
 
 export default function SettingsPage() {
-  const { settings, updateSettings, resetSettings, setTheme, clearBrowsingData } = useContext(BrowserContext);
+  const { settings, updateSettings, resetSettings, setTheme, clearBrowsingData, privacyStats, setTrackerBlocking } = useContext(BrowserContext);
   const [appInfo, setAppInfo] = useState(null);
   const currentMode = settings.themeMode || (settings.darkMode ? 'dark' : 'light');
 
@@ -130,7 +130,13 @@ export default function SettingsPage() {
         </Section>
 
         {/* Privacy & Data */}
-        <Section icon={Shield} title="Browsing Data">
+        <Section icon={Shield} title="Privacy & Security">
+          <Row label="Block Trackers & Ads" description="Intercept known ad and tracker requests using Ghostery Adblocker">
+            <Switch checked={privacyStats?.enabled !== false} onChange={(v) => setTrackerBlocking(v)} />
+          </Row>
+          <Row label="Clear History on Exit" description="Erase browsing and search history automatically when Lumen quits">
+            <Switch checked={Boolean(settings.clearHistoryOnExit)} onChange={(v) => updateSettings({ clearHistoryOnExit: v })} />
+          </Row>
           <Row label="Clear Browsing History" description="Delete all recorded browsing history entries immediately">
             <button
               onClick={() => { if (window.confirm('Clear all browsing history?')) clearBrowsingData({ history: true }); }}

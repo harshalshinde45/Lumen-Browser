@@ -296,6 +296,77 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     return downloadManager.getDownloadDir();
   });
 
+  // ── Security & Privacy IPC ────────────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.SECURITY.GET_PRIVACY_STATS, (event) => {
+    const { adBlocker } = resolveManagedWindow(event, windowManager);
+    return adBlocker.getStats();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.SET_TRACKER_BLOCKING, (event, enabled: unknown) => {
+    const { adBlocker } = resolveManagedWindow(event, windowManager);
+    return adBlocker.setEnabled(validateBoolean(enabled, 'enabled'));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.TOGGLE_SITE_ALLOWLIST, (event, host: unknown) => {
+    const { adBlocker } = resolveManagedWindow(event, windowManager);
+    return adBlocker.toggleAllowlistHost(validateNonEmptyString(host, 'host', 255));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.LIST_PERMISSIONS, (event) => {
+    const { permissionManager } = resolveManagedWindow(event, windowManager);
+    return permissionManager.list();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.REVOKE_PERMISSION, (event, origin: unknown, permission: unknown) => {
+    const { permissionManager } = resolveManagedWindow(event, windowManager);
+    return permissionManager.revoke(
+      validateNonEmptyString(origin, 'origin', 512),
+      validateNonEmptyString(permission, 'permission', 64)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.LIST_COOKIE_DOMAINS, (event) => {
+    const { siteDataService } = resolveManagedWindow(event, windowManager);
+    return siteDataService.listCookieDomains();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.CLEAR_DOMAIN_COOKIES, (event, domain: unknown) => {
+    const { siteDataService } = resolveManagedWindow(event, windowManager);
+    return siteDataService.clearDomainCookies(validateNonEmptyString(domain, 'domain', 255));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.CLEAR_ALL_SITE_DATA, (event) => {
+    const { siteDataService } = resolveManagedWindow(event, windowManager);
+    return siteDataService.clearAllSiteData();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.LIST_CREDENTIALS, (event) => {
+    const { secretStore } = resolveManagedWindow(event, windowManager);
+    return secretStore.list();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.SAVE_CREDENTIAL, (event, input: unknown) => {
+    const { secretStore } = resolveManagedWindow(event, windowManager);
+    if (!input || typeof input !== 'object') throw new Error('Invalid credential payload');
+    const raw = input as Record<string, unknown>;
+    return secretStore.save({
+      origin: validateNonEmptyString(raw.origin, 'credential.origin', 512),
+      siteName: validateNonEmptyString(raw.siteName, 'credential.siteName', 128),
+      username: validateNonEmptyString(raw.username, 'credential.username', 256),
+      password: validateNonEmptyString(raw.password, 'credential.password', 1024),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.REVEAL_CREDENTIAL, (event, id: unknown) => {
+    const { secretStore } = resolveManagedWindow(event, windowManager);
+    return secretStore.reveal(validateNonEmptyString(id, 'credential.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.DELETE_CREDENTIAL, (event, id: unknown) => {
+    const { secretStore } = resolveManagedWindow(event, windowManager);
+    secretStore.remove(validateNonEmptyString(id, 'credential.id', 128));
+  });
+
   // ── Profiles & Private Browsing IPC ───────────────────────────────────
   ipcMain.handle(IPC_CHANNELS.PROFILES.LIST, (event) => {
     const managed = resolveManagedWindow(event, windowManager);

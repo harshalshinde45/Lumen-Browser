@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef, useCallback } from 'rea
 import {
   ArrowLeft, ArrowRight, RotateCw, Plus, X, Lock, Unlock, Search, Star,
   History as HistoryIcon, Bookmark, Settings, SlidersHorizontal,
-  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown
+  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown, Shield
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -15,7 +15,7 @@ export default function Toolbar() {
     activeSidebarId, setActiveSidebarId,
     bookmarks, addBookmark, removeBookmark,
     profiles, activeProfile, isPrivate, changeProfile,
-    settings, history, downloads,
+    settings, history, downloads, privacyStats,
   } = useContext(BrowserContext);
 
   const {
@@ -452,6 +452,24 @@ export default function Toolbar() {
 
         {/* Right: Tool Icons + Native Profile Menu + Window Controls */}
         <div className="flex items-center gap-0.5 shrink-0 app-no-drag">
+          <button
+            onClick={() => handleTogglePanel('privacy')}
+            title={`Privacy Shield (${privacyStats?.totalBlocked || 0} blocked)`}
+            className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
+              activeSidebarId === 'privacy'
+                ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
+                : privacyStats?.enabled
+                ? 'text-emerald-400 hover:bg-[var(--bg-hover)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <Shield size={15} />
+            {(privacyStats?.totalBlocked || 0) > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center">
+                {privacyStats.totalBlocked > 99 ? '99+' : privacyStats.totalBlocked}
+              </span>
+            )}
+          </button>
           {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
           {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
           <button

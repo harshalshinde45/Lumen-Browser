@@ -13,6 +13,8 @@ import HistoryPage from '../../pages/History/HistoryPage';
 import DownloadsPage from '../../pages/Downloads/DownloadsPage';
 import ThemePage from '../../pages/Theme/ThemePage';
 import SettingsPage from '../../pages/Settings/SettingsPage';
+import PrivacyDashboardPage from '../../pages/Privacy/PrivacyDashboardPage';
+import PasswordsPage from '../../pages/Passwords/PasswordsPage';
 import HelpPage from '../../pages/Help/HelpPage';
 import AboutPage from '../../pages/About/AboutPage';
 
@@ -27,6 +29,8 @@ function InternalPage({ id }) {
     case 'downloads':      return <DownloadsPage />;
     case 'theme-selector': return <ThemePage />;
     case 'settings':       return <SettingsPage />;
+    case 'privacy':        return <PrivacyDashboardPage />;
+    case 'passwords':      return <PasswordsPage />;
     case 'help':           return <HelpPage />;
     case 'about':          return <AboutPage />;
     default:               return <NewTabPage />;
@@ -34,7 +38,7 @@ function InternalPage({ id }) {
 }
 
 const OVERLAY_PANEL_IDS = new Set([
-  'history', 'bookmarks', 'settings', 'theme-selector', 'downloads', 'help', 'about',
+  'history', 'bookmarks', 'settings', 'privacy', 'passwords', 'theme-selector', 'downloads', 'help', 'about',
 ]);
 
 export default function BrowserWindow() {

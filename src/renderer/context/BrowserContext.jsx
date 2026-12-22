@@ -64,6 +64,13 @@ export function BrowserProvider({ children }) {
   const [isPrivate, setIsPrivate] = useState(false);
   const [downloads, setDownloads] = useState([]);
   const [downloadDir, setDownloadDir] = useState('');
+  const [privacyStats, setPrivacyStats] = useState({
+    enabled: true,
+    totalBlocked: 0,
+    allowlistedHosts: [],
+    recentBlocked: [],
+    engineName: 'Ghostery Adblocker Engine',
+  });
   const [history, setHistory] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [bookmarks, setBookmarks] = useState([]);
@@ -79,12 +86,13 @@ export function BrowserProvider({ children }) {
   const refreshFromDb = useCallback(async () => {
     if (!isElectronData) return;
     try {
-      const [data, profileList, winState, dlList, dlDir] = await Promise.all([
+      const [data, profileList, winState, dlList, dlDir, secStats] = await Promise.all([
         window.lumen.data.hydrate(),
         window.lumen.profiles?.list ? window.lumen.profiles.list() : Promise.resolve(null),
         window.lumen.window?.getState ? window.lumen.window.getState() : Promise.resolve(null),
         window.lumen.downloads?.list ? window.lumen.downloads.list() : Promise.resolve([]),
         window.lumen.downloads?.getDir ? window.lumen.downloads.getDir() : Promise.resolve(''),
+        window.lumen.security?.getPrivacyStats ? window.lumen.security.getPrivacyStats() : Promise.resolve(null),
       ]);
       setSettings({ ...DEFAULT_SETTINGS, ...(data.preferences || {}) });
       if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
@@ -99,6 +107,7 @@ export function BrowserProvider({ children }) {
       }
       if (Array.isArray(dlList)) setDownloads(dlList);
       if (typeof dlDir === 'string') setDownloadDir(dlDir);
+      if (secStats) setPrivacyStats(secStats);
       setBookmarks(data.bookmarks || []);
       setBookmarkFolders(data.folders || ['General', 'Pinned']);
       setHistory(data.history || []);
@@ -129,6 +138,14 @@ export function BrowserProvider({ children }) {
     if (!window.lumen?.downloads?.onUpdated) return;
     return window.lumen.downloads.onUpdated((list) => {
       if (Array.isArray(list)) setDownloads(list);
+    });
+  }, []);
+
+  // Subscribe to live tracker/ad blocker stats
+  useEffect(() => {
+    if (!window.lumen?.security?.onStatsUpdated) return;
+    return window.lumen.security.onStatsUpdated((stats) => {
+      if (stats) setPrivacyStats(stats);
     });
   }, []);
 
@@ -427,6 +444,17 @@ export function BrowserProvider({ children }) {
     return chosen;
   }, []);
 
+  // Security & Privacy actions
+  const setTrackerBlocking = useCallback(async (enabled) => {
+    if (!window.lumen?.security?.setTrackerBlocking) return;
+    setPrivacyStats(await window.lumen.security.setTrackerBlocking(enabled));
+  }, []);
+
+  const toggleSiteAllowlist = useCallback(async (host) => {
+    if (!window.lumen?.security?.toggleSiteAllowlist) return;
+    setPrivacyStats(await window.lumen.security.toggleSiteAllowlist(host));
+  }, []);
+
   const changeProfile = useCallback(
     async (profileId) => {
       if (isPrivate) return;
@@ -573,6 +601,9 @@ export function BrowserProvider({ children }) {
         openPrivateWindow,
         downloads,
         downloadDir,
+        privacyStats,
+        setTrackerBlocking,
+        toggleSiteAllowlist,
         pauseDownload,
         resumeDownload,
         cancelDownload,

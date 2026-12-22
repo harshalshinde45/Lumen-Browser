@@ -54,6 +54,43 @@ export interface DownloadRecord {
   completedAt: string | null;
 }
 
+export interface BlockedRequestEntry {
+  url: string;
+  host: string;
+  resourceType: string;
+  blockedAt: string;
+}
+
+export interface PrivacyStats {
+  enabled: boolean;
+  totalBlocked: number;
+  allowlistedHosts: string[];
+  recentBlocked: BlockedRequestEntry[];
+  engineName: string;
+}
+
+export interface SitePermissionRecord {
+  origin: string;
+  permission: string;
+  decision: 'allow' | 'deny';
+  updatedAt: string;
+}
+
+export interface CookieDomainSummary {
+  domain: string;
+  count: number;
+}
+
+export interface CredentialMeta {
+  id: string;
+  origin: string;
+  siteName: string;
+  username: string;
+  createdAt: string;
+  updatedAt: string;
+  osEncryptionAvailable: boolean;
+}
+
 export interface TabsSnapshot {
   tabs: TabState[];
   groups: TabGroup[];
@@ -260,6 +297,21 @@ export interface LumenAPI {
     chooseDir: () => Promise<string | null>;
     getDir: () => Promise<string>;
     onUpdated: (callback: (downloads: DownloadRecord[]) => void) => () => void;
+  };
+  security: {
+    getPrivacyStats: () => Promise<PrivacyStats>;
+    setTrackerBlocking: (enabled: boolean) => Promise<PrivacyStats>;
+    toggleSiteAllowlist: (host: string) => Promise<PrivacyStats>;
+    listPermissions: () => Promise<SitePermissionRecord[]>;
+    revokePermission: (origin: string, permission: string) => Promise<SitePermissionRecord[]>;
+    listCookieDomains: () => Promise<CookieDomainSummary[]>;
+    clearDomainCookies: (domain: string) => Promise<CookieDomainSummary[]>;
+    clearAllSiteData: () => Promise<void>;
+    listCredentials: () => Promise<{ available: boolean; items: CredentialMeta[] }>;
+    saveCredential: (input: { origin: string; siteName: string; username: string; password: string }) => Promise<CredentialMeta>;
+    revealCredential: (id: string) => Promise<string | null>;
+    deleteCredential: (id: string) => Promise<void>;
+    onStatsUpdated: (callback: (stats: PrivacyStats) => void) => () => void;
   };
   profiles: {
     list: () => Promise<ProfileRecord[]>;

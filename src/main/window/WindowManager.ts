@@ -7,11 +7,19 @@ import type { LumenDatabase } from '../data/Database';
 import { TabManager } from '../engine/TabManager';
 import { DownloadManager } from '../downloads/DownloadManager';
 import { ProfileManager } from '../profiles/ProfileManager';
+import { AdBlockerService } from '../security/AdBlockerService';
+import { PermissionManager } from '../security/PermissionManager';
+import { SecretStore } from '../security/SecretStore';
+import { SiteDataService } from '../security/SiteDataService';
 
 export interface ManagedWindow {
   window: BrowserWindow;
   tabManager: TabManager;
   downloadManager: DownloadManager;
+  adBlocker: AdBlockerService;
+  permissionManager: PermissionManager;
+  secretStore: SecretStore;
+  siteDataService: SiteDataService;
   repository: BrowserRepository;
   profile: ProfileRecord;
   isPrivate: boolean;
@@ -98,10 +106,31 @@ export class WindowManager {
       isPrivate,
     });
 
+    const adBlocker = new AdBlockerService({
+      hostWindow: win,
+      partition: ctx.profile.partition,
+      repository: ctx.repository,
+      isPrivate,
+    });
+
+    const permissionManager = new PermissionManager({
+      hostWindow: win,
+      partition: ctx.profile.partition,
+      repository: ctx.repository,
+      isPrivate,
+    });
+
+    const secretStore = new SecretStore(ctx.repository);
+    const siteDataService = new SiteDataService(ctx.profile.partition);
+
     const managed: ManagedWindow = {
       window: win,
       tabManager,
       downloadManager,
+      adBlocker,
+      permissionManager,
+      secretStore,
+      siteDataService,
       repository: ctx.repository,
       profile: ctx.profile,
       isPrivate,
@@ -125,6 +154,8 @@ export class WindowManager {
     });
 
     win.on('closed', () => {
+      managed.adBlocker.destroy();
+      managed.permissionManager.destroy();
       managed.downloadManager.destroy();
       managed.tabManager.destroy();
       if (managed.privateDatabase) {
@@ -164,7 +195,9 @@ export class WindowManager {
     const targetProfile = pm.setActiveProfile(profileId);
     const nextCtx = pm.openProfileContext(targetProfile.id);
 
-    // Tear down previous TabManager & DownloadManager cleanly
+    // Tear down previous profile managers cleanly
+    managed.adBlocker.destroy();
+    managed.permissionManager.destroy();
     managed.downloadManager.destroy();
     managed.tabManager.destroy();
 
@@ -182,10 +215,28 @@ export class WindowManager {
       isPrivate: false,
     });
 
+    const nextAdBlocker = new AdBlockerService({
+      hostWindow: managed.window,
+      partition: nextCtx.profile.partition,
+      repository: nextCtx.repository,
+      isPrivate: false,
+    });
+
+    const nextPermissionManager = new PermissionManager({
+      hostWindow: managed.window,
+      partition: nextCtx.profile.partition,
+      repository: nextCtx.repository,
+      isPrivate: false,
+    });
+
     managed.profile = nextCtx.profile;
     managed.repository = nextCtx.repository;
     managed.tabManager = nextTabManager;
     managed.downloadManager = nextDownloadManager;
+    managed.adBlocker = nextAdBlocker;
+    managed.permissionManager = nextPermissionManager;
+    managed.secretStore = new SecretStore(nextCtx.repository);
+    managed.siteDataService = new SiteDataService(nextCtx.profile.partition);
 
     if (!managed.window.isDestroyed()) {
       managed.window.setTitle(`Lumen Browser — ${nextCtx.profile.name}`);
@@ -197,6 +248,7 @@ export class WindowManager {
       managed.window.webContents.send(IPC_CHANNELS.WINDOW.STATE_UPDATED, this.getWindowState(managed));
       managed.window.webContents.send(IPC_CHANNELS.TABS.STATE_UPDATED, nextTabManager.getSnapshot());
       managed.window.webContents.send(IPC_CHANNELS.DOWNLOADS.UPDATED, nextDownloadManager.list());
+      managed.window.webContents.send(IPC_CHANNELS.SECURITY.STATS_UPDATED, nextAdBlocker.getStats());
     }
 
     return {
@@ -235,6 +287,13 @@ export class WindowManager {
   public closeDatabases(): void {
     this.persistAllSessions();
     for (const managed of this.windows.values()) {
+      if (!managed.isPrivate) {
+        const prefs = managed.repository.getAllPreferences();
+        if (prefs.clearHistoryOnExit === true) {
+          managed.repository.clearHistory('all');
+          managed.repository.clearSearchHistory();
+        }
+      }
       managed.privateDatabase?.close();
     }
     this.profileManager?.closeAll();

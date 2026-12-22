@@ -114,6 +114,30 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_downloads_started ON downloads(started_at DESC);
     `,
   },
+  {
+    version: 3,
+    name: 'security_permissions_and_credentials',
+    sql: `
+      CREATE TABLE IF NOT EXISTS site_permissions (
+        origin TEXT NOT NULL,
+        permission TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (origin, permission)
+      );
+
+      CREATE TABLE IF NOT EXISTS saved_credentials (
+        id TEXT PRIMARY KEY,
+        origin TEXT NOT NULL,
+        site_name TEXT NOT NULL,
+        username TEXT NOT NULL,
+        password_encrypted TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_credentials_origin ON saved_credentials(origin);
+    `,
+  },
 ];
 
 export class LumenDatabase {
