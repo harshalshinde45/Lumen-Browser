@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef, useCallback } from 'rea
 import {
   ArrowLeft, ArrowRight, RotateCw, Plus, X, Lock, Unlock, Search, Star,
   History as HistoryIcon, Bookmark, Settings, SlidersHorizontal,
-  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown, Shield
+  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown, Shield, Puzzle
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -472,6 +472,7 @@ export default function Toolbar() {
           </button>
           {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
           {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
+          {toolBtn(<Puzzle size={15} />, 'Extensions', 'extensions', activeSidebarId === 'extensions')}
           <button
             onClick={() => handleTogglePanel('downloads')}
             title="Downloads"

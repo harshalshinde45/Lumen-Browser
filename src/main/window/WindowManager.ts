@@ -11,6 +11,7 @@ import { AdBlockerService } from '../security/AdBlockerService';
 import { PermissionManager } from '../security/PermissionManager';
 import { SecretStore } from '../security/SecretStore';
 import { SiteDataService } from '../security/SiteDataService';
+import { ExtensionManager } from '../extensions/ExtensionManager';
 
 export interface ManagedWindow {
   window: BrowserWindow;
@@ -20,6 +21,7 @@ export interface ManagedWindow {
   permissionManager: PermissionManager;
   secretStore: SecretStore;
   siteDataService: SiteDataService;
+  extensionManager: ExtensionManager;
   repository: BrowserRepository;
   profile: ProfileRecord;
   isPrivate: boolean;
@@ -122,6 +124,12 @@ export class WindowManager {
 
     const secretStore = new SecretStore(ctx.repository);
     const siteDataService = new SiteDataService(ctx.profile.partition);
+    const extensionManager = new ExtensionManager({
+      hostWindow: win,
+      partition: ctx.profile.partition,
+      repository: ctx.repository,
+      isPrivate,
+    });
 
     const managed: ManagedWindow = {
       window: win,
@@ -131,6 +139,7 @@ export class WindowManager {
       permissionManager,
       secretStore,
       siteDataService,
+      extensionManager,
       repository: ctx.repository,
       profile: ctx.profile,
       isPrivate,
@@ -237,6 +246,12 @@ export class WindowManager {
     managed.permissionManager = nextPermissionManager;
     managed.secretStore = new SecretStore(nextCtx.repository);
     managed.siteDataService = new SiteDataService(nextCtx.profile.partition);
+    managed.extensionManager = new ExtensionManager({
+      hostWindow: managed.window,
+      partition: nextCtx.profile.partition,
+      repository: nextCtx.repository,
+      isPrivate: false,
+    });
 
     if (!managed.window.isDestroyed()) {
       managed.window.setTitle(`Lumen Browser — ${nextCtx.profile.name}`);

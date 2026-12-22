@@ -138,6 +138,25 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_credentials_origin ON saved_credentials(origin);
     `,
   },
+  {
+    version: 4,
+    name: 'installed_extensions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS installed_extensions (
+        id TEXT PRIMARY KEY,
+        electron_id TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        path TEXT NOT NULL UNIQUE,
+        permissions_json TEXT NOT NULL DEFAULT '[]',
+        popup_path TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        is_pinned INTEGER NOT NULL DEFAULT 0,
+        installed_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export class LumenDatabase {

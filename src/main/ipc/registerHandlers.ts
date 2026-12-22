@@ -367,6 +367,42 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     secretStore.remove(validateNonEmptyString(id, 'credential.id', 128));
   });
 
+  // ── Extensions IPC ────────────────────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.LIST, (event) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.list();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.INSTALL_PICKER, (event) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.installFromPicker();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.INSTALL_PATH, (event, dirPath: unknown) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.installFromPath(validateNonEmptyString(dirPath, 'dirPath', 2048));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.TOGGLE, (event, id: unknown) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.toggle(validateNonEmptyString(id, 'extension.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.TOGGLE_PIN, (event, id: unknown) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.togglePin(validateNonEmptyString(id, 'extension.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.REMOVE, (event, id: unknown) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.remove(validateNonEmptyString(id, 'extension.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXTENSIONS.OPEN_POPUP, (event, id: unknown) => {
+    const { extensionManager } = resolveManagedWindow(event, windowManager);
+    extensionManager.openPopup(validateNonEmptyString(id, 'extension.id', 128));
+  });
+
   // ── Profiles & Private Browsing IPC ───────────────────────────────────
   ipcMain.handle(IPC_CHANNELS.PROFILES.LIST, (event) => {
     const managed = resolveManagedWindow(event, windowManager);

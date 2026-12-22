@@ -4,6 +4,7 @@ import type {
   DownloadRecord,
   HistoryItem,
   HistoryDateFilter,
+  InstalledExtension,
   NoteItem,
   SearchHistoryItem,
   ShortcutItem,
@@ -861,6 +862,100 @@ export class BrowserRepository {
   public deleteEncryptedCredential(id: string): void {
     if (!this.db.isOpen) return;
     this.db.prepare('DELETE FROM saved_credentials WHERE id = ?').run(id);
+  }
+
+  // ── Installed Extensions ──────────────────────────────────────────────
+  public listInstalledExtensions(): Omit<InstalledExtension, 'isLoaded'>[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare(
+        'SELECT id, electron_id, name, version, description, path, permissions_json, popup_path, enabled, is_pinned, installed_at FROM installed_extensions ORDER BY installed_at DESC'
+      )
+      .all() as Array<{
+      id: string;
+      electron_id: string;
+      name: string;
+      version: string;
+      description: string;
+      path: string;
+      permissions_json: string;
+      popup_path: string;
+      enabled: number;
+      is_pinned: number;
+      installed_at: string;
+    }>;
+
+    return rows.map((r) => {
+      let permissions: string[] = [];
+      try {
+        const parsed = JSON.parse(r.permissions_json);
+        if (Array.isArray(parsed)) permissions = parsed;
+      } catch {
+        permissions = [];
+      }
+      return {
+        id: r.id,
+        electronId: r.electron_id,
+        name: r.name,
+        version: r.version,
+        description: r.description,
+        path: r.path,
+        permissions,
+        popupPath: r.popup_path,
+        enabled: Boolean(r.enabled),
+        isPinned: Boolean(r.is_pinned),
+        installedAt: r.installed_at,
+      };
+    });
+  }
+
+  public upsertInstalledExtension(ext: Omit<InstalledExtension, 'isLoaded'>): void {
+    if (!this.db.isOpen) return;
+    this.db
+      .prepare(
+        `INSERT INTO installed_extensions (id, electron_id, name, version, description, path, permissions_json, popup_path, enabled, is_pinned, installed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(path) DO UPDATE SET
+           electron_id = excluded.electron_id,
+           name = excluded.name,
+           version = excluded.version,
+           description = excluded.description,
+           permissions_json = excluded.permissions_json,
+           popup_path = excluded.popup_path,
+           enabled = excluded.enabled,
+           is_pinned = excluded.is_pinned`
+      )
+      .run(
+        ext.id,
+        ext.electronId,
+        ext.name,
+        ext.version,
+        ext.description,
+        ext.path,
+        JSON.stringify(ext.permissions),
+        ext.popupPath,
+        ext.enabled ? 1 : 0,
+        ext.isPinned ? 1 : 0,
+        ext.installedAt
+      );
+  }
+
+  public updateExtensionFlags(id: string, updates: { enabled?: boolean; isPinned?: boolean; electronId?: string }): void {
+    if (!this.db.isOpen) return;
+    if (updates.enabled !== undefined) {
+      this.db.prepare('UPDATE installed_extensions SET enabled = ? WHERE id = ?').run(updates.enabled ? 1 : 0, id);
+    }
+    if (updates.isPinned !== undefined) {
+      this.db.prepare('UPDATE installed_extensions SET is_pinned = ? WHERE id = ?').run(updates.isPinned ? 1 : 0, id);
+    }
+    if (updates.electronId !== undefined) {
+      this.db.prepare('UPDATE installed_extensions SET electron_id = ? WHERE id = ?').run(updates.electronId, id);
+    }
+  }
+
+  public removeInstalledExtension(id: string): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare('DELETE FROM installed_extensions WHERE id = ?').run(id);
   }
 
   // ── Clear Browsing Data ───────────────────────────────────────────────

@@ -96,6 +96,15 @@ const lumenAPI: LumenAPI = {
     deleteCredential: (id) => ipcRenderer.invoke(IPC_CHANNELS.SECURITY.DELETE_CREDENTIAL, id),
     onStatsUpdated: (cb) => subscribe<PrivacyStats>(IPC_CHANNELS.SECURITY.STATS_UPDATED, cb),
   },
+  extensions: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.LIST),
+    installFromPicker: () => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.INSTALL_PICKER),
+    installFromPath: (dirPath) => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.INSTALL_PATH, dirPath),
+    toggle: (id) => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.TOGGLE, id),
+    togglePin: (id) => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.TOGGLE_PIN, id),
+    remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.REMOVE, id),
+    openPopup: (id) => ipcRenderer.invoke(IPC_CHANNELS.EXTENSIONS.OPEN_POPUP, id),
+  },
   profiles: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.LIST),
     create: (name, avatar, color) => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.CREATE, name, avatar, color),

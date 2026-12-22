@@ -65,6 +65,15 @@ export const IPC_CHANNELS = {
     DELETE_CREDENTIAL: 'lumen:security:delete-credential',
     STATS_UPDATED: 'lumen:security:stats-updated',
   },
+  EXTENSIONS: {
+    LIST: 'lumen:extensions:list',
+    INSTALL_PICKER: 'lumen:extensions:install-picker',
+    INSTALL_PATH: 'lumen:extensions:install-path',
+    TOGGLE: 'lumen:extensions:toggle',
+    TOGGLE_PIN: 'lumen:extensions:toggle-pin',
+    REMOVE: 'lumen:extensions:remove',
+    OPEN_POPUP: 'lumen:extensions:open-popup',
+  },
   PROFILES: {
     LIST: 'lumen:profiles:list',
     CREATE: 'lumen:profiles:create',

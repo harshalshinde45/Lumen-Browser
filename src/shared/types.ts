@@ -91,6 +91,21 @@ export interface CredentialMeta {
   osEncryptionAvailable: boolean;
 }
 
+export interface InstalledExtension {
+  id: string;
+  electronId: string;
+  name: string;
+  version: string;
+  description: string;
+  path: string;
+  permissions: string[];
+  popupPath: string;
+  enabled: boolean;
+  isPinned: boolean;
+  isLoaded: boolean;
+  installedAt: string;
+}
+
 export interface TabsSnapshot {
   tabs: TabState[];
   groups: TabGroup[];
@@ -312,6 +327,15 @@ export interface LumenAPI {
     revealCredential: (id: string) => Promise<string | null>;
     deleteCredential: (id: string) => Promise<void>;
     onStatsUpdated: (callback: (stats: PrivacyStats) => void) => () => void;
+  };
+  extensions: {
+    list: () => Promise<InstalledExtension[]>;
+    installFromPicker: () => Promise<{ installed: boolean; extension?: InstalledExtension; error?: string; canceled?: boolean }>;
+    installFromPath: (dirPath: string) => Promise<{ installed: boolean; extension?: InstalledExtension; error?: string }>;
+    toggle: (id: string) => Promise<InstalledExtension[]>;
+    togglePin: (id: string) => Promise<InstalledExtension[]>;
+    remove: (id: string) => Promise<InstalledExtension[]>;
+    openPopup: (id: string) => Promise<void>;
   };
   profiles: {
     list: () => Promise<ProfileRecord[]>;
