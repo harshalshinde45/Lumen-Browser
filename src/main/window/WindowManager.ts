@@ -5,11 +5,13 @@ import type { ProfileChangedEvent, ProfileRecord, TabsSnapshot, WindowState } fr
 import type { BrowserRepository } from '../data/BrowserRepository';
 import type { LumenDatabase } from '../data/Database';
 import { TabManager } from '../engine/TabManager';
+import { DownloadManager } from '../downloads/DownloadManager';
 import { ProfileManager } from '../profiles/ProfileManager';
 
 export interface ManagedWindow {
   window: BrowserWindow;
   tabManager: TabManager;
+  downloadManager: DownloadManager;
   repository: BrowserRepository;
   profile: ProfileRecord;
   isPrivate: boolean;
@@ -89,9 +91,17 @@ export class WindowManager {
       isPrivate,
     });
 
+    const downloadManager = new DownloadManager({
+      hostWindow: win,
+      partition: ctx.profile.partition,
+      repository: ctx.repository,
+      isPrivate,
+    });
+
     const managed: ManagedWindow = {
       window: win,
       tabManager,
+      downloadManager,
       repository: ctx.repository,
       profile: ctx.profile,
       isPrivate,
@@ -115,6 +125,7 @@ export class WindowManager {
     });
 
     win.on('closed', () => {
+      managed.downloadManager.destroy();
       managed.tabManager.destroy();
       if (managed.privateDatabase) {
         managed.privateDatabase.close();
@@ -153,7 +164,8 @@ export class WindowManager {
     const targetProfile = pm.setActiveProfile(profileId);
     const nextCtx = pm.openProfileContext(targetProfile.id);
 
-    // Tear down previous TabManager cleanly (persists old profile session first)
+    // Tear down previous TabManager & DownloadManager cleanly
+    managed.downloadManager.destroy();
     managed.tabManager.destroy();
 
     const nextTabManager = new TabManager(managed.window, {
@@ -163,9 +175,17 @@ export class WindowManager {
       isPrivate: false,
     });
 
+    const nextDownloadManager = new DownloadManager({
+      hostWindow: managed.window,
+      partition: nextCtx.profile.partition,
+      repository: nextCtx.repository,
+      isPrivate: false,
+    });
+
     managed.profile = nextCtx.profile;
     managed.repository = nextCtx.repository;
     managed.tabManager = nextTabManager;
+    managed.downloadManager = nextDownloadManager;
 
     if (!managed.window.isDestroyed()) {
       managed.window.setTitle(`Lumen Browser — ${nextCtx.profile.name}`);
@@ -176,6 +196,7 @@ export class WindowManager {
       managed.window.webContents.send(IPC_CHANNELS.PROFILES.CHANGED, changedPayload);
       managed.window.webContents.send(IPC_CHANNELS.WINDOW.STATE_UPDATED, this.getWindowState(managed));
       managed.window.webContents.send(IPC_CHANNELS.TABS.STATE_UPDATED, nextTabManager.getSnapshot());
+      managed.window.webContents.send(IPC_CHANNELS.DOWNLOADS.UPDATED, nextDownloadManager.list());
     }
 
     return {

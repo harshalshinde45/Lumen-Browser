@@ -63,6 +63,7 @@ export function BrowserProvider({ children }) {
   const [profiles, setProfiles] = useState(profilesData);
   const [isPrivate, setIsPrivate] = useState(false);
   const [downloads, setDownloads] = useState([]);
+  const [downloadDir, setDownloadDir] = useState('');
   const [history, setHistory] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [bookmarks, setBookmarks] = useState([]);
@@ -78,10 +79,12 @@ export function BrowserProvider({ children }) {
   const refreshFromDb = useCallback(async () => {
     if (!isElectronData) return;
     try {
-      const [data, profileList, winState] = await Promise.all([
+      const [data, profileList, winState, dlList, dlDir] = await Promise.all([
         window.lumen.data.hydrate(),
         window.lumen.profiles?.list ? window.lumen.profiles.list() : Promise.resolve(null),
         window.lumen.window?.getState ? window.lumen.window.getState() : Promise.resolve(null),
+        window.lumen.downloads?.list ? window.lumen.downloads.list() : Promise.resolve([]),
+        window.lumen.downloads?.getDir ? window.lumen.downloads.getDir() : Promise.resolve(''),
       ]);
       setSettings({ ...DEFAULT_SETTINGS, ...(data.preferences || {}) });
       if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
@@ -94,6 +97,8 @@ export function BrowserProvider({ children }) {
       if (winState) {
         setIsPrivate(Boolean(winState.isPrivate));
       }
+      if (Array.isArray(dlList)) setDownloads(dlList);
+      if (typeof dlDir === 'string') setDownloadDir(dlDir);
       setBookmarks(data.bookmarks || []);
       setBookmarkFolders(data.folders || ['General', 'Pinned']);
       setHistory(data.history || []);
@@ -118,6 +123,14 @@ export function BrowserProvider({ children }) {
       void refreshFromDb();
     });
   }, [refreshFromDb]);
+
+  // Subscribe to real-time Electron download updates
+  useEffect(() => {
+    if (!window.lumen?.downloads?.onUpdated) return;
+    return window.lumen.downloads.onUpdated((list) => {
+      if (Array.isArray(list)) setDownloads(list);
+    });
+  }, []);
 
   // Apply theme CSS tokens dynamically
   useEffect(() => {
@@ -376,8 +389,43 @@ export function BrowserProvider({ children }) {
     [isElectronData]
   );
 
-  // Downloads & Profiles
-  const removeDownload = useCallback((id) => setDownloads((prev) => prev.filter((dl) => dl.id !== id)), []);
+  // Real Electron Downloads
+  const pauseDownload = useCallback(async (id) => {
+    if (window.lumen?.downloads?.pause) setDownloads(await window.lumen.downloads.pause(id));
+  }, []);
+  const resumeDownload = useCallback(async (id) => {
+    if (window.lumen?.downloads?.resume) setDownloads(await window.lumen.downloads.resume(id));
+  }, []);
+  const cancelDownload = useCallback(async (id) => {
+    if (window.lumen?.downloads?.cancel) setDownloads(await window.lumen.downloads.cancel(id));
+  }, []);
+  const retryDownload = useCallback(async (id) => {
+    if (window.lumen?.downloads?.retry) setDownloads(await window.lumen.downloads.retry(id));
+  }, []);
+  const openDownloadFile = useCallback(async (id) => {
+    if (window.lumen?.downloads?.openFile) await window.lumen.downloads.openFile(id);
+  }, []);
+  const revealDownloadFile = useCallback(async (id) => {
+    if (window.lumen?.downloads?.revealFile) await window.lumen.downloads.revealFile(id);
+  }, []);
+  const removeDownload = useCallback(async (id) => {
+    if (window.lumen?.downloads?.remove) {
+      setDownloads(await window.lumen.downloads.remove(id));
+      return;
+    }
+    setDownloads((prev) => prev.filter((dl) => dl.id !== id));
+  }, []);
+  const clearCompletedDownloads = useCallback(async () => {
+    if (window.lumen?.downloads?.clearCompleted) {
+      setDownloads(await window.lumen.downloads.clearCompleted());
+    }
+  }, []);
+  const chooseDownloadDir = useCallback(async () => {
+    if (!window.lumen?.downloads?.chooseDir) return null;
+    const chosen = await window.lumen.downloads.chooseDir();
+    if (chosen) setDownloadDir(chosen);
+    return chosen;
+  }, []);
 
   const changeProfile = useCallback(
     async (profileId) => {
@@ -524,7 +572,16 @@ export function BrowserProvider({ children }) {
         deleteProfile,
         openPrivateWindow,
         downloads,
+        downloadDir,
+        pauseDownload,
+        resumeDownload,
+        cancelDownload,
+        retryDownload,
+        openDownloadFile,
+        revealDownloadFile,
         removeDownload,
+        clearCompletedDownloads,
+        chooseDownloadDir,
         history,
         searchHistory,
         addHistoryEntry,

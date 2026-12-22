@@ -199,6 +199,103 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     );
   });
 
+  ipcMain.handle(IPC_CHANNELS.TABS.FIND_IN_PAGE, (event, text: unknown, options: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    const query = typeof text === 'string' ? text.slice(0, 512) : '';
+    const opts = (options && typeof options === 'object' ? options : {}) as Record<string, unknown>;
+    tabManager.findInPage(query, {
+      forward: typeof opts.forward === 'boolean' ? opts.forward : true,
+      findNext: typeof opts.findNext === 'boolean' ? opts.findNext : false,
+      matchCase: typeof opts.matchCase === 'boolean' ? opts.matchCase : false,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.STOP_FIND_IN_PAGE, (event) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    tabManager.stopFindInPage();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.SET_ZOOM, (event, factor: unknown, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    if (typeof factor !== 'number' || !Number.isFinite(factor)) {
+      throw new Error('Invalid zoom factor');
+    }
+    return tabManager.setZoom(factor, validateOptionalString(tabId, 'tabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.PRINT, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    tabManager.print(validateOptionalString(tabId, 'tabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.SAVE_PDF, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.savePdf(validateOptionalString(tabId, 'tabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.VIEW_SOURCE, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.viewSource(validateOptionalString(tabId, 'tabId', 128));
+  });
+
+  // ── Downloads IPC ─────────────────────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.LIST, (event) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.list();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.PAUSE, (event, id: unknown) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.pause(validateNonEmptyString(id, 'download.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.RESUME, (event, id: unknown) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.resume(validateNonEmptyString(id, 'download.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.CANCEL, (event, id: unknown) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.cancel(validateNonEmptyString(id, 'download.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.RETRY, (event, id: unknown) => {
+    const { downloadManager, tabManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.retry(validateNonEmptyString(id, 'download.id', 128), (url) =>
+      tabManager.downloadUrl(url)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.OPEN_FILE, (event, id: unknown) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.openFile(validateNonEmptyString(id, 'download.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.REVEAL_FILE, (event, id: unknown) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    downloadManager.revealFile(validateNonEmptyString(id, 'download.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.REMOVE, (event, id: unknown) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.remove(validateNonEmptyString(id, 'download.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.CLEAR_COMPLETED, (event) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.clearCompleted();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.CHOOSE_DIR, (event) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.chooseDownloadDir();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.GET_DIR, (event) => {
+    const { downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.getDownloadDir();
+  });
+
   // ── Profiles & Private Browsing IPC ───────────────────────────────────
   ipcMain.handle(IPC_CHANNELS.PROFILES.LIST, (event) => {
     const managed = resolveManagedWindow(event, windowManager);

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   BookmarkItem,
+  DownloadRecord,
   HistoryItem,
   HistoryDateFilter,
   NoteItem,
@@ -685,6 +686,78 @@ export class BrowserRepository {
       throw err;
     }
     return this.listNotes();
+  }
+
+  // ── Downloads History ─────────────────────────────────────────────────
+  public upsertDownload(record: DownloadRecord): void {
+    if (!this.db.isOpen) return;
+    this.db
+      .prepare(
+        `INSERT INTO downloads (id, filename, url, save_path, total_bytes, received_bytes, status, started_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           filename = excluded.filename,
+           save_path = excluded.save_path,
+           total_bytes = excluded.total_bytes,
+           received_bytes = excluded.received_bytes,
+           status = excluded.status,
+           completed_at = excluded.completed_at`
+      )
+      .run(
+        record.id,
+        record.filename,
+        record.url,
+        record.savePath,
+        record.totalBytes,
+        record.receivedBytes,
+        record.status,
+        record.startedAt,
+        record.completedAt
+      );
+  }
+
+  public listDownloads(limit = 100): DownloadRecord[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare(
+        'SELECT id, filename, url, save_path, total_bytes, received_bytes, status, started_at, completed_at FROM downloads ORDER BY started_at DESC LIMIT ?'
+      )
+      .all(limit) as Array<{
+      id: string;
+      filename: string;
+      url: string;
+      save_path: string;
+      total_bytes: number;
+      received_bytes: number;
+      status: DownloadRecord['status'];
+      started_at: string;
+      completed_at: string | null;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      filename: r.filename,
+      url: r.url,
+      savePath: r.save_path,
+      totalBytes: r.total_bytes,
+      receivedBytes: r.received_bytes,
+      progress: r.total_bytes > 0 ? Math.min(100, Math.round((r.received_bytes / r.total_bytes) * 100)) : r.status === 'completed' ? 100 : 0,
+      speedBytesPerSec: 0,
+      status: r.status === 'active' ? 'interrupted' : r.status,
+      canResume: false,
+      startedAt: r.started_at,
+      completedAt: r.completed_at,
+    }));
+  }
+
+  public removeDownload(id: string): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare('DELETE FROM downloads WHERE id = ?').run(id);
+  }
+
+  public clearCompletedDownloads(): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare("DELETE FROM downloads WHERE status IN ('completed', 'cancelled', 'interrupted')").run();
   }
 
   // ── Clear Browsing Data ───────────────────────────────────────────────

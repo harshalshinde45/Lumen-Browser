@@ -1,6 +1,8 @@
-import { BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, clipboard, dialog, Menu, WebContentsView, type MenuItemConstructorOptions } from 'electron';
+import { writeFileSync } from 'fs';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
+  FindResultEvent,
   HistoryVisitEvent,
   NavigationError,
   TabGroup,
@@ -124,6 +126,7 @@ export class TabManager {
       isSuspended,
       canGoBack: false,
       canGoForward: false,
+      zoomFactor: 1,
       workspaceId,
       groupId,
       lastActiveAt: Date.now(),
@@ -418,6 +421,79 @@ export class TabManager {
       this.syncNavCapabilities(managed);
       this.syncActiveViewVisibility();
       this.emitState(false);
+    });
+
+    // Find-in-page match results
+    wc.on('found-in-page', (_event, result) => {
+      if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
+      const payload: FindResultEvent = {
+        tabId,
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches,
+        finalUpdate: result.finalUpdate,
+      };
+      this.hostWindow.webContents.send(IPC_CHANNELS.TABS.FIND_RESULT, payload);
+    });
+
+    // Native right-click Web Content Context Menu
+    wc.on('context-menu', (_event, params) => {
+      if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
+      const items: MenuItemConstructorOptions[] = [
+        { label: 'Back', enabled: managed.state.canGoBack, click: () => this.goBack(tabId) },
+        { label: 'Forward', enabled: managed.state.canGoForward, click: () => this.goForward(tabId) },
+        { label: 'Reload', click: () => this.reload(tabId) },
+        { type: 'separator' },
+      ];
+
+      if (params.linkURL && isSafeNavigationUrl(params.linkURL)) {
+        items.push(
+          {
+            label: 'Open Link in New Tab',
+            click: () => this.createTab({ url: params.linkURL, activate: true, workspaceId: managed.state.workspaceId }),
+          },
+          {
+            label: 'Copy Link Address',
+            click: () => clipboard.writeText(params.linkURL),
+          },
+          { type: 'separator' }
+        );
+      }
+
+      if (params.mediaType === 'image' && params.srcURL && isSafeNavigationUrl(params.srcURL)) {
+        items.push(
+          {
+            label: 'Save Image As...',
+            click: () => wc.downloadURL(params.srcURL),
+          },
+          {
+            label: 'Copy Image Address',
+            click: () => clipboard.writeText(params.srcURL),
+          },
+          { type: 'separator' }
+        );
+      }
+
+      if (params.selectionText) {
+        items.push({ role: 'copy' });
+      }
+      if (params.isEditable) {
+        items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
+      }
+
+      items.push(
+        { label: 'Print...', click: () => this.print(tabId) },
+        { label: 'Save Page as PDF...', click: () => { void this.savePdf(tabId); } },
+        { label: 'View Page Source', click: () => this.viewSource(tabId) },
+        { type: 'separator' },
+        {
+          label: 'Inspect Element',
+          click: () => {
+            wc.inspectElement(params.x, params.y);
+          },
+        }
+      );
+
+      Menu.buildFromTemplate(items).popup({ window: this.hostWindow });
     });
 
     return view;
@@ -1026,6 +1102,110 @@ export class TabManager {
       } else {
         this.hostWindow.webContents.openDevTools({ mode: 'detach' });
       }
+    }
+  }
+
+  // ── Phase 5 Browser Tools (Find, Zoom, Print, Save PDF, View Source, Download) ──
+  public findInPage(
+    text: string,
+    options?: { forward?: boolean; findNext?: boolean; matchCase?: boolean }
+  ): void {
+    const managed = this.tabs.find((t) => t.state.id === this.activeTabId);
+    if (!managed?.view || managed.view.webContents.isDestroyed() || managed.isShowingInternalOrigin) {
+      return;
+    }
+    if (!text) {
+      managed.view.webContents.stopFindInPage('clearSelection');
+      return;
+    }
+    this.syncActiveViewVisibility();
+    managed.view.webContents.findInPage(text, {
+      forward: options?.forward ?? true,
+      findNext: options?.findNext ?? false,
+      matchCase: options?.matchCase ?? false,
+    });
+  }
+
+  public stopFindInPage(): void {
+    const managed = this.tabs.find((t) => t.state.id === this.activeTabId);
+    if (managed?.view && !managed.view.webContents.isDestroyed()) {
+      managed.view.webContents.stopFindInPage('clearSelection');
+    }
+  }
+
+  public setZoom(factor: number, tabId?: string): TabsSnapshot {
+    const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
+    if (!managed) return this.getSnapshot();
+    const clamped = Math.min(3, Math.max(0.25, Math.round(factor * 100) / 100));
+    managed.state.zoomFactor = clamped;
+    if (managed.view && !managed.view.webContents.isDestroyed()) {
+      managed.view.webContents.setZoomFactor(clamped);
+    }
+    this.emitState(false);
+    return this.getSnapshot();
+  }
+
+  public adjustZoom(delta: number, tabId?: string): TabsSnapshot {
+    const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
+    const current = managed?.state.zoomFactor ?? 1;
+    return this.setZoom(current + delta, tabId);
+  }
+
+  public print(tabId?: string): void {
+    const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
+    if (managed?.view && !managed.view.webContents.isDestroyed() && !managed.isShowingInternalOrigin) {
+      managed.view.webContents.print({ silent: false, printBackground: true });
+    }
+  }
+
+  public async savePdf(tabId?: string, explicitOutputPath?: string): Promise<{ saved: boolean; filePath?: string }> {
+    const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
+    if (!managed?.view || managed.view.webContents.isDestroyed() || managed.isShowingInternalOrigin) {
+      return { saved: false };
+    }
+
+    let filePath = explicitOutputPath;
+    if (!filePath) {
+      const safeTitle = (managed.state.title || 'page').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 60);
+      const res = await dialog.showSaveDialog(this.hostWindow, {
+        title: 'Save Page as PDF',
+        defaultPath: `${safeTitle}.pdf`,
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+      });
+      if (res.canceled || !res.filePath) return { saved: false };
+      filePath = res.filePath;
+    }
+
+    const pdfBuffer = await managed.view.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'A4',
+    });
+    writeFileSync(filePath, pdfBuffer);
+    return { saved: true, filePath };
+  }
+
+  public viewSource(tabId?: string): TabsSnapshot {
+    const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
+    if (!managed || isInternalUrl(managed.state.url) || managed.state.url.startsWith('view-source:')) {
+      return this.getSnapshot();
+    }
+    return this.createTab({
+      url: `view-source:${managed.state.url}`,
+      title: `Source: ${managed.state.title}`,
+      workspaceId: managed.state.workspaceId,
+      activate: true,
+    });
+  }
+
+  public downloadUrl(url: string): void {
+    if (!isSafeNavigationUrl(url) || isInternalUrl(url)) return;
+    const active = this.tabs.find((t) => t.state.id === this.activeTabId);
+    if (active?.view && !active.view.webContents.isDestroyed()) {
+      active.view.webContents.downloadURL(url);
+      return;
+    }
+    if (!this.hostWindow.isDestroyed()) {
+      this.hostWindow.webContents.session.downloadURL(url);
     }
   }
 

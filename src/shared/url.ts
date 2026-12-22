@@ -43,6 +43,7 @@ export function isSafeNavigationUrl(url: string): boolean {
   if (!trimmed) return false;
   if (BLOCKED_SCHEMES.test(trimmed)) return false;
   if (INTERNAL_SCHEME_REGEX.test(trimmed)) return true;
+  if (/^view-source:https?:\/\//i.test(trimmed)) return true;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -84,6 +85,15 @@ export function normalizeAddressInput(
     const page = input.replace(/^lumen:\/\//i, '') || 'newtab';
     const title = page === 'newtab' ? 'New Tab' : page.charAt(0).toUpperCase() + page.slice(1);
     return { url: `lumen://${page.toLowerCase()}`, isSearch: false, displayTitle: title };
+  }
+
+  // View-source URLs (e.g. view-source:https://example.com)
+  if (/^view-source:https?:\/\//i.test(input)) {
+    return {
+      url: input,
+      isSearch: false,
+      displayTitle: `Source: ${getHostnameTitle(input.replace(/^view-source:/i, ''))}`,
+    };
   }
 
   // Explicit http:// or https://

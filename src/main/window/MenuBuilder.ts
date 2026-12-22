@@ -92,6 +92,23 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
             sendShortcut(win, 'bookmark-active');
           },
         },
+        {
+          label: 'Print...',
+          accelerator: 'CmdOrCtrl+P',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.print();
+          },
+        },
+        {
+          label: 'Save Page as PDF...',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            void callbacks.getTabManager(win)?.savePdf();
+          },
+        },
         { type: 'separator' },
         {
           label: 'Close Tab',
@@ -122,6 +139,17 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
         { role: 'copy' },
         { role: 'paste' },
         { role: 'selectAll' },
+        { type: 'separator' },
+        {
+          label: 'Find in Page...',
+          accelerator: 'CmdOrCtrl+F',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            win.webContents.focus();
+            sendShortcut(win, 'find-in-page');
+          },
+        },
       ],
     },
     {
@@ -199,6 +227,51 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
         { type: 'separator' },
         ...tabJumpItems,
         { type: 'separator' },
+        {
+          label: 'Zoom In',
+          accelerator: 'CmdOrCtrl+=',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.adjustZoom(0.1);
+          },
+        },
+        {
+          label: 'Zoom Out',
+          accelerator: 'CmdOrCtrl+-',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.adjustZoom(-0.1);
+          },
+        },
+        {
+          label: 'Actual Size',
+          accelerator: 'CmdOrCtrl+0',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.setZoom(1);
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'Downloads',
+          accelerator: isMac ? 'Alt+Cmd+L' : 'Ctrl+J',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            sendShortcut(win, 'open-downloads');
+          },
+        },
+        {
+          label: 'View Page Source',
+          accelerator: isMac ? 'Alt+Cmd+U' : 'Ctrl+U',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.viewSource();
+          },
+        },
         {
           label: 'Toggle Developer Tools',
           accelerator: isMac ? 'Alt+Cmd+I' : 'Ctrl+Shift+I',

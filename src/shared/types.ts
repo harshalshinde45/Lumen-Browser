@@ -23,10 +23,35 @@ export interface TabState {
   isSuspended: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  zoomFactor: number;
   workspaceId: string;
   groupId: string | null;
   lastActiveAt: number;
   error: NavigationError | null;
+}
+
+export interface FindResultEvent {
+  tabId: string;
+  activeMatchOrdinal: number;
+  matches: number;
+  finalUpdate: boolean;
+}
+
+export type DownloadStatus = 'active' | 'paused' | 'completed' | 'cancelled' | 'interrupted';
+
+export interface DownloadRecord {
+  id: string;
+  filename: string;
+  url: string;
+  savePath: string;
+  totalBytes: number;
+  receivedBytes: number;
+  progress: number;
+  speedBytesPerSec: number;
+  status: DownloadStatus;
+  canResume: boolean;
+  startedAt: string;
+  completedAt: string | null;
 }
 
 export interface TabsSnapshot {
@@ -167,6 +192,8 @@ export type ShortcutAction =
   | 'close-tab'
   | 'restore-closed-tab'
   | 'bookmark-active'
+  | 'find-in-page'
+  | 'open-downloads'
   | 'reload'
   | 'stop'
   | 'go-back'
@@ -210,8 +237,29 @@ export interface LumenAPI {
     openDevTools: (tabId?: string) => Promise<void>;
     setWorkspace: (workspaceId: string) => Promise<TabsSnapshot>;
     moveToWorkspace: (tabId: string, workspaceId: string) => Promise<TabsSnapshot>;
+    findInPage: (text: string, options?: { forward?: boolean; findNext?: boolean; matchCase?: boolean }) => Promise<void>;
+    stopFindInPage: () => Promise<void>;
+    setZoom: (factor: number, tabId?: string) => Promise<TabsSnapshot>;
+    print: (tabId?: string) => Promise<void>;
+    savePdf: (tabId?: string) => Promise<{ saved: boolean; filePath?: string }>;
+    viewSource: (tabId?: string) => Promise<TabsSnapshot>;
     onStateUpdated: (callback: (snapshot: TabsSnapshot) => void) => () => void;
     onHistoryVisit: (callback: (visit: HistoryVisitEvent) => void) => () => void;
+    onFindResult: (callback: (result: FindResultEvent) => void) => () => void;
+  };
+  downloads: {
+    list: () => Promise<DownloadRecord[]>;
+    pause: (id: string) => Promise<DownloadRecord[]>;
+    resume: (id: string) => Promise<DownloadRecord[]>;
+    cancel: (id: string) => Promise<DownloadRecord[]>;
+    retry: (id: string) => Promise<DownloadRecord[]>;
+    openFile: (id: string) => Promise<void>;
+    revealFile: (id: string) => Promise<void>;
+    remove: (id: string) => Promise<DownloadRecord[]>;
+    clearCompleted: () => Promise<DownloadRecord[]>;
+    chooseDir: () => Promise<string | null>;
+    getDir: () => Promise<string>;
+    onUpdated: (callback: (downloads: DownloadRecord[]) => void) => () => void;
   };
   profiles: {
     list: () => Promise<ProfileRecord[]>;

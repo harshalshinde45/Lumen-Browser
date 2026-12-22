@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
+  DownloadRecord,
+  FindResultEvent,
   HistoryVisitEvent,
   LumenAPI,
   ProfileChangedEvent,
@@ -53,8 +55,29 @@ const lumenAPI: LumenAPI = {
     setWorkspace: (workspaceId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_WORKSPACE, workspaceId),
     moveToWorkspace: (tabId, workspaceId) =>
       ipcRenderer.invoke(IPC_CHANNELS.TABS.MOVE_TO_WORKSPACE, tabId, workspaceId),
+    findInPage: (text, options) => ipcRenderer.invoke(IPC_CHANNELS.TABS.FIND_IN_PAGE, text, options),
+    stopFindInPage: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.STOP_FIND_IN_PAGE),
+    setZoom: (factor, tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_ZOOM, factor, tabId),
+    print: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.PRINT, tabId),
+    savePdf: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SAVE_PDF, tabId),
+    viewSource: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.VIEW_SOURCE, tabId),
     onStateUpdated: (cb) => subscribe<TabsSnapshot>(IPC_CHANNELS.TABS.STATE_UPDATED, cb),
     onHistoryVisit: (cb) => subscribe<HistoryVisitEvent>(IPC_CHANNELS.TABS.HISTORY_VISIT, cb),
+    onFindResult: (cb) => subscribe<FindResultEvent>(IPC_CHANNELS.TABS.FIND_RESULT, cb),
+  },
+  downloads: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.LIST),
+    pause: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.PAUSE, id),
+    resume: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.RESUME, id),
+    cancel: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.CANCEL, id),
+    retry: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.RETRY, id),
+    openFile: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.OPEN_FILE, id),
+    revealFile: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.REVEAL_FILE, id),
+    remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.REMOVE, id),
+    clearCompleted: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.CLEAR_COMPLETED),
+    chooseDir: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.CHOOSE_DIR),
+    getDir: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.GET_DIR),
+    onUpdated: (cb) => subscribe<DownloadRecord[]>(IPC_CHANNELS.DOWNLOADS.UPDATED, cb),
   },
   profiles: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.LIST),

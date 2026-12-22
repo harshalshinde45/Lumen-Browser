@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef, useCallback } from 'rea
 import {
   ArrowLeft, ArrowRight, RotateCw, Plus, X, Lock, Unlock, Search, Star,
   History as HistoryIcon, Bookmark, Settings, SlidersHorizontal,
-  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon
+  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -15,7 +15,7 @@ export default function Toolbar() {
     activeSidebarId, setActiveSidebarId,
     bookmarks, addBookmark, removeBookmark,
     profiles, activeProfile, isPrivate, changeProfile,
-    settings, history,
+    settings, history, downloads,
   } = useContext(BrowserContext);
 
   const {
@@ -38,7 +38,14 @@ export default function Toolbar() {
   const [showDropdown, setShowDropdown] = useState(false);
   const [dragIndex, setDragIndex] = useState(null);
   const [dragOverIndex, setDragOverIndex] = useState(null);
+  const [showFindBar, setShowFindBar] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatches, setFindMatches] = useState({ active: 0, total: 0 });
   const inputRef = useRef(null);
+  const findInputRef = useRef(null);
+
+  const activeDownloadsCount = (downloads || []).filter((d) => d.status === 'active').length;
+  const zoomPercent = Math.round((activeTab?.zoomFactor ?? 1) * 100);
 
   useEffect(() => {
     if (!isFocused) {
@@ -70,6 +77,21 @@ export default function Toolbar() {
     else addBookmark({ title: activeTab.title || activeTab.url, url: activeTab.url, folder: 'General' });
   }, [hasUrl, activeTab, bookmarks, removeBookmark, addBookmark]);
 
+  // Subscribe to Chromium Find-in-Page results
+  useEffect(() => {
+    if (!window.lumen?.tabs?.onFindResult) return;
+    return window.lumen.tabs.onFindResult((res) => {
+      setFindMatches({ active: res.activeMatchOrdinal || 0, total: res.matches || 0 });
+    });
+  }, []);
+
+  const closeFindBar = useCallback(() => {
+    setShowFindBar(false);
+    setFindQuery('');
+    setFindMatches({ active: 0, total: 0 });
+    window.lumen?.tabs?.stopFindInPage?.();
+  }, []);
+
   // Listen for native Electron application-level shortcuts
   useEffect(() => {
     if (!window.lumen?.window?.onShortcut) return;
@@ -82,6 +104,14 @@ export default function Toolbar() {
         setTimeout(() => inputRef.current?.focus(), 40);
       } else if (action === 'bookmark-active') {
         handleBookmarkToggle();
+      } else if (action === 'find-in-page') {
+        setShowFindBar(true);
+        setTimeout(() => {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        }, 30);
+      } else if (action === 'open-downloads') {
+        setActiveSidebarId('downloads');
       }
     });
   }, [setActiveSidebarId, handleBookmarkToggle]);
@@ -395,6 +425,16 @@ export default function Toolbar() {
                 spellCheck={false}
                 autoComplete="off"
               />
+              {zoomPercent !== 100 && hasUrl && (
+                <button
+                  type="button"
+                  onClick={() => window.lumen?.tabs?.setZoom?.(1, activeTabId)}
+                  title="Click to reset zoom to 100%"
+                  className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[10px] font-mono text-[var(--accent)] shrink-0"
+                >
+                  {zoomPercent}%
+                </button>
+              )}
               {hasUrl && (
                 <button
                   type="button"
@@ -414,6 +454,20 @@ export default function Toolbar() {
         <div className="flex items-center gap-0.5 shrink-0 app-no-drag">
           {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
           {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
+          <button
+            onClick={() => handleTogglePanel('downloads')}
+            title="Downloads"
+            className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
+              activeSidebarId === 'downloads'
+                ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <Download size={15} />
+            {activeDownloadsCount > 0 && (
+              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--accent)]" />
+            )}
+          </button>
           {toolBtn(<SlidersHorizontal size={15} />, 'Customize', 'customize', activeSidebarId === 'customize')}
           {toolBtn(<Settings size={15} />, 'Settings', 'settings', activeSidebarId === 'settings')}
           <button
@@ -446,6 +500,63 @@ export default function Toolbar() {
           <WindowControls />
         </div>
       </div>
+
+      {/* Inline Find-in-Page Bar (flows above WebContentsView so it is NEVER occluded) */}
+      {showFindBar && (
+        <div className="px-4 py-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex items-center justify-end gap-2 app-no-drag">
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--bg-input)] border border-[var(--border-color)] focus-within:border-[var(--accent)]">
+            <Search size={12} className="text-[var(--text-muted)]" />
+            <input
+              ref={findInputRef}
+              type="text"
+              value={findQuery}
+              placeholder="Find in page..."
+              onChange={(e) => {
+                const q = e.target.value;
+                setFindQuery(q);
+                if (q) window.lumen?.tabs?.findInPage?.(q, { forward: true, findNext: false });
+                else {
+                  setFindMatches({ active: 0, total: 0 });
+                  window.lumen?.tabs?.stopFindInPage?.();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') closeFindBar();
+                if (e.key === 'Enter' && findQuery) {
+                  window.lumen?.tabs?.findInPage?.(findQuery, { forward: !e.shiftKey, findNext: true });
+                }
+              }}
+              className="w-48 bg-transparent text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+            />
+            {findQuery && (
+              <span className="text-[10px] font-mono text-[var(--text-muted)] px-1">
+                {findMatches.total > 0 ? `${findMatches.active}/${findMatches.total}` : '0/0'}
+              </span>
+            )}
+          </div>
+          <button
+            onClick={() => findQuery && window.lumen?.tabs?.findInPage?.(findQuery, { forward: false, findNext: true })}
+            title="Previous match"
+            className="p-1 rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            onClick={() => findQuery && window.lumen?.tabs?.findInPage?.(findQuery, { forward: true, findNext: true })}
+            title="Next match"
+            className="p-1 rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronDown size={14} />
+          </button>
+          <button
+            onClick={closeFindBar}
+            title="Close Find bar"
+            className="p-1 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {/* Inline Omnibox Suggestions Drawer */}
       {showDropdown && suggestions.length > 0 && (
