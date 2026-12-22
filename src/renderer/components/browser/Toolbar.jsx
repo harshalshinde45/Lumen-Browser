@@ -2,7 +2,8 @@ import React, { useState, useEffect, useContext, useRef, useCallback } from 'rea
 import {
   ArrowLeft, ArrowRight, RotateCw, Plus, X, Lock, Unlock, Search, Star,
   History as HistoryIcon, Bookmark, Settings, SlidersHorizontal,
-  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown, Shield, Puzzle
+  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown, Shield, Puzzle,
+  Columns2, EyeOff, Eye, BookOpen, Command, ArrowLeftRight
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -10,7 +11,14 @@ import useTabs from '../../hooks/useTabs';
 import { buildSuggestions } from './OmniboxDropdown';
 import WindowControls from './WindowControls';
 
-export default function Toolbar() {
+export default function Toolbar({
+  isFocusMode = false,
+  onToggleFocusMode,
+  onToggleSplitView,
+  onToggleReaderMode,
+  isReaderOpen = false,
+  onOpenCommandPalette,
+}) {
   const {
     activeSidebarId, setActiveSidebarId,
     bookmarks, addBookmark, removeBookmark,
@@ -20,6 +28,7 @@ export default function Toolbar() {
 
   const {
     activeTab, activeTabId, tabs, workspaceTabs, groups,
+    splitTabId, splitRatio, setSplitView, setSplitRatio, swapSplitView,
     openTab, closeTab, selectTab,
     refreshTab, stopLoading,
     navigateActiveTab,
@@ -30,6 +39,9 @@ export default function Toolbar() {
   } = useTabs();
 
   const visibleTabs = workspaceTabs && workspaceTabs.length > 0 ? workspaceTabs : tabs;
+  const splitTab = splitTabId ? tabs.find((t) => t.id === splitTabId) : null;
+  const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
+  const showHorizontalTabs = !isFocusMode && !settings.verticalTabs;
 
   const [inputValue, setInputValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -251,8 +263,9 @@ export default function Toolbar() {
   return (
     <div className="flex flex-col shrink-0 border-b border-[var(--border-color)] bg-[var(--bg-surface)]">
       {/* Main Toolbar Row */}
-      <div className="h-14 flex items-center w-full justify-between gap-3 px-4 app-drag">
-        {/* Left: Scrollable tab strip with drag-and-drop reordering & tab groups */}
+      <div className={`${isFocusMode ? 'h-11' : 'h-14'} flex items-center w-full justify-between gap-3 px-4 app-drag ${isFocusMode && isMac ? 'pl-20' : ''}`}>
+        {/* Left: Scrollable tab strip (hidden in Vertical Tabs & Focus Mode) */}
+        {showHorizontalTabs && (
         <div className="flex items-center gap-1.5 min-w-0 app-no-drag">
           <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar max-w-[380px] py-1">
             {visibleTabs.map((tab) => {
@@ -386,9 +399,10 @@ export default function Toolbar() {
             <Plus size={15} />
           </button>
         </div>
+        )}
 
         {/* Center: Navigation + Omnibox */}
-        <div className="flex items-center gap-1.5 flex-1 max-w-[600px] app-no-drag">
+        <div className={`flex items-center gap-1.5 flex-1 ${isFocusMode || settings.verticalTabs ? 'max-w-[760px] mx-auto' : 'max-w-[600px]'} app-no-drag`}>
           {navBtn(!canGoBack, () => goBack(activeTabId), <ArrowLeft size={15} />, 'Back')}
           {navBtn(!canGoForward, () => goForward(activeTabId), <ArrowRight size={15} />, 'Forward')}
           {activeTab?.isLoading
@@ -435,12 +449,26 @@ export default function Toolbar() {
                   {zoomPercent}%
                 </button>
               )}
+              {hasUrl && onToggleReaderMode && (
+                <button
+                  type="button"
+                  onClick={onToggleReaderMode}
+                  title="Smart Reader Mode (Cmd/Ctrl+Shift+R)"
+                  className={`ml-1.5 shrink-0 p-1 rounded transition-colors ${
+                    isReaderOpen
+                      ? 'text-[var(--accent)] bg-[var(--bg-active)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <BookOpen size={13} />
+                </button>
+              )}
               {hasUrl && (
                 <button
                   type="button"
                   onClick={handleBookmarkToggle}
                   title={isBookmarked ? 'Remove bookmark' : 'Bookmark this page (Cmd/Ctrl+D)'}
-                  className="ml-2 shrink-0 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                  className="ml-1.5 shrink-0 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   style={isBookmarked ? { color: 'var(--accent)' } : {}}
                 >
                   <Star size={13} fill={isBookmarked ? 'currentColor' : 'none'} />
@@ -452,73 +480,168 @@ export default function Toolbar() {
 
         {/* Right: Tool Icons + Native Profile Menu + Window Controls */}
         <div className="flex items-center gap-0.5 shrink-0 app-no-drag">
-          <button
-            onClick={() => handleTogglePanel('privacy')}
-            title={`Privacy Shield (${privacyStats?.totalBlocked || 0} blocked)`}
-            className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
-              activeSidebarId === 'privacy'
-                ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
-                : privacyStats?.enabled
-                ? 'text-emerald-400 hover:bg-[var(--bg-hover)]'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <Shield size={15} />
-            {(privacyStats?.totalBlocked || 0) > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center">
-                {privacyStats.totalBlocked > 99 ? '99+' : privacyStats.totalBlocked}
-              </span>
-            )}
-          </button>
-          {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
-          {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
-          {toolBtn(<Puzzle size={15} />, 'Extensions', 'extensions', activeSidebarId === 'extensions')}
-          <button
-            onClick={() => handleTogglePanel('downloads')}
-            title="Downloads"
-            className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
-              activeSidebarId === 'downloads'
-                ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <Download size={15} />
-            {activeDownloadsCount > 0 && (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--accent)]" />
-            )}
-          </button>
-          {toolBtn(<SlidersHorizontal size={15} />, 'Customize', 'customize', activeSidebarId === 'customize')}
-          {toolBtn(<Settings size={15} />, 'Settings', 'settings', activeSidebarId === 'settings')}
-          <button
-            onClick={() => openDevTools(activeTabId)}
-            title="Toggle Developer Tools"
-            className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
-          >
-            <Terminal size={14} />
-          </button>
-
-          <div className="w-px h-4 bg-[var(--border-color)] mx-1.5" />
-
-          {isPrivate ? (
-            <span
-              title="Private Window — No browsing history, cookies, or site data are saved"
-              className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 select-none"
-            >
-              🕶️ Private
-            </span>
+          {isFocusMode ? (
+            <>
+              <button
+                onClick={onToggleFocusMode}
+                title="Exit Focus Mode (Cmd/Ctrl+Shift+F)"
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-active)] text-[var(--accent)] border border-[var(--border-accent)] flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              >
+                <Eye size={12} /> Exit Focus
+              </button>
+              <WindowControls />
+            </>
           ) : (
-            <button
-              onClick={handleOpenProfileMenu}
-              title={`Profile: ${activeProfile?.name || 'Personal'} (Click to switch or open Private Window)`}
-              className="w-7.5 h-7.5 rounded-full bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] border border-[var(--border-color)] flex items-center justify-center text-xs font-semibold text-[var(--text-primary)] transition-all active:scale-90 p-1"
-            >
-              {activeProfile?.avatar || '👤'}
-            </button>
-          )}
+            <>
+              {onOpenCommandPalette && (
+                <button
+                  onClick={onOpenCommandPalette}
+                  title="Quick Commands & Unified Search (Cmd/Ctrl+K)"
+                  className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
+                >
+                  <Command size={14} />
+                </button>
+              )}
+              {onToggleSplitView && (
+                <button
+                  onClick={onToggleSplitView}
+                  title={splitTab ? 'Close Split View (Cmd/Ctrl+Shift+S)' : 'Split View — side by side (Cmd/Ctrl+Shift+S)'}
+                  className={`p-2 rounded-lg transition-all active:scale-90 ${
+                    splitTab
+                      ? 'text-[var(--accent)] bg-[var(--bg-active)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <Columns2 size={15} />
+                </button>
+              )}
+              {onToggleFocusMode && (
+                <button
+                  onClick={onToggleFocusMode}
+                  title="Focus Mode (Cmd/Ctrl+Shift+F)"
+                  className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
+                >
+                  <EyeOff size={14} />
+                </button>
+              )}
+              <button
+                onClick={() => handleTogglePanel('privacy')}
+                title={`Privacy Shield (${privacyStats?.totalBlocked || 0} blocked)`}
+                className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
+                  activeSidebarId === 'privacy'
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
+                    : privacyStats?.enabled
+                    ? 'text-emerald-400 hover:bg-[var(--bg-hover)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Shield size={15} />
+                {(privacyStats?.totalBlocked || 0) > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center">
+                    {privacyStats.totalBlocked > 99 ? '99+' : privacyStats.totalBlocked}
+                  </span>
+                )}
+              </button>
+              {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
+              {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
+              {toolBtn(<Puzzle size={15} />, 'Extensions', 'extensions', activeSidebarId === 'extensions')}
+              <button
+                onClick={() => handleTogglePanel('downloads')}
+                title="Downloads"
+                className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
+                  activeSidebarId === 'downloads'
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Download size={15} />
+                {activeDownloadsCount > 0 && (
+                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--accent)]" />
+                )}
+              </button>
+              {toolBtn(<SlidersHorizontal size={15} />, 'Customize', 'customize', activeSidebarId === 'customize')}
+              {toolBtn(<Settings size={15} />, 'Settings', 'settings', activeSidebarId === 'settings')}
+              <button
+                onClick={() => openDevTools(activeTabId)}
+                title="Toggle Developer Tools"
+                className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
+              >
+                <Terminal size={14} />
+              </button>
 
-          <WindowControls />
+              <div className="w-px h-4 bg-[var(--border-color)] mx-1.5" />
+
+              {isPrivate ? (
+                <span
+                  title="Private Window — No browsing history, cookies, or site data are saved"
+                  className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 select-none"
+                >
+                  🕶️ Private
+                </span>
+              ) : (
+                <button
+                  onClick={handleOpenProfileMenu}
+                  title={`Profile: ${activeProfile?.name || 'Personal'} (Click to switch or open Private Window)`}
+                  className="w-7.5 h-7.5 rounded-full bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] border border-[var(--border-color)] flex items-center justify-center text-xs font-semibold text-[var(--text-primary)] transition-all active:scale-90 p-1"
+                >
+                  {activeProfile?.avatar || '👤'}
+                </button>
+              )}
+
+              <WindowControls />
+            </>
+          )}
         </div>
       </div>
+
+      {/* Inline Split View Control Strip (flows above WebContentsView so it is NEVER occluded) */}
+      {splitTab && !isFocusMode && (
+        <div className="px-4 py-1 bg-[var(--bg-card)] border-t border-[var(--border-color)] flex items-center justify-between gap-3 text-[11px] app-no-drag">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Columns2 size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
+            <span className="font-semibold text-[var(--text-primary)] truncate">
+              Left: {activeTab?.title}
+            </span>
+            <span className="text-[var(--text-muted)]">|</span>
+            <span className="text-[var(--text-secondary)] truncate">
+              Right: {splitTab.title}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {[
+              { label: '40/60', value: 0.4 },
+              { label: '50/50', value: 0.5 },
+              { label: '60/40', value: 0.6 },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                onClick={() => void setSplitRatio(opt.value)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
+                  Math.abs((splitRatio || 0.5) - opt.value) < 0.05
+                    ? 'bg-[var(--bg-active)] text-[var(--accent)] font-bold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            <button
+              onClick={() => void swapSplitView()}
+              title="Swap left and right panes"
+              className="px-2 py-0.5 rounded text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] flex items-center gap-1"
+            >
+              <ArrowLeftRight size={10} /> Swap
+            </button>
+            <button
+              onClick={() => void setSplitView(null)}
+              title="Close Split View"
+              className="p-0.5 rounded text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/10"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline Find-in-Page Bar (flows above WebContentsView so it is NEVER occluded) */}
       {showFindBar && (

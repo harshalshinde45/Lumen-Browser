@@ -157,6 +157,20 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 5,
+    name: 'session_snapshots',
+    sql: `
+      CREATE TABLE IF NOT EXISTS session_snapshots (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        tab_count INTEGER NOT NULL DEFAULT 0,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_snapshots_created ON session_snapshots(created_at DESC);
+    `,
+  },
 ];
 
 export class LumenDatabase {

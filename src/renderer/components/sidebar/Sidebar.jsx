@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, Download, Plus, FileText, Monitor, Package, Play, Users, X, Grip,
-  Folder, Pin, Trash2, Pencil, Moon
+  Folder, Pin, Trash2, Pencil, Moon, Sparkles, Camera, Activity, Search
 } from 'lucide-react';
 import { isInternalUrl } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -13,7 +13,7 @@ const WORKSPACE_ICONS = {
   FileText, Monitor, Play, Package, Users, Folder,
 };
 
-export default function Sidebar() {
+export default function Sidebar({ onOpenOrganizeModal }) {
   const {
     activeSidebarId, setActiveSidebarId, settings, updateSettings,
     workspaces, activeWorkspaceId, addWorkspace, renameWorkspace, deleteWorkspace, switchWorkspace,
@@ -32,6 +32,14 @@ export default function Sidebar() {
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
   const [dragTabIdx, setDragTabIdx] = useState(null);
+  const [tabSearch, setTabSearch] = useState('');
+  const filteredVisibleTabs = tabSearch.trim()
+    ? visibleTabs.filter(
+        (t) =>
+          t.title.toLowerCase().includes(tabSearch.toLowerCase()) ||
+          t.url.toLowerCase().includes(tabSearch.toLowerCase())
+      )
+    : visibleTabs;
   const groupColorMap = new Map((groups || []).map((g) => [g.id, g.color]));
   const isCollapsed = settings.isSidebarCollapsed;
   const sidebarWidth = settings.sidebarWidth || 240;
@@ -166,7 +174,29 @@ export default function Sidebar() {
         </button>
 
         {/* Workspaces */}
-        {renderSectionHeader('Workspaces', !isCollapsed, () => setIsAddingWorkspace(true))}
+        <div className="flex items-center justify-between px-3 py-1.5 mt-3 mb-0.5 shrink-0">
+          {!isCollapsed && <span className="text-[9px] text-[var(--text-muted)] font-bold uppercase tracking-wider">Workspaces</span>}
+          {!isCollapsed && (
+            <div className="flex items-center gap-1.5">
+              {onOpenOrganizeModal && (
+                <button
+                  onClick={onOpenOrganizeModal}
+                  title="Organize tabs into workspaces"
+                  className="text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors"
+                >
+                  <Sparkles size={11} />
+                </button>
+              )}
+              <button
+                onClick={() => setIsAddingWorkspace(true)}
+                title="Add workspace"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+          )}
+        </div>
 
         <AnimatePresence>
           {isAddingWorkspace && !isCollapsed && (
@@ -276,9 +306,27 @@ export default function Sidebar() {
         </div>
 
         {/* Tabs */}
-        {renderSectionHeader('Tabs', !isCollapsed, () => { openTab(settings.homepage || 'lumen://newtab', 'New Tab'); setActiveSidebarId('home'); })}
+        {renderSectionHeader(
+          settings.verticalTabs ? `Vertical Tabs (${visibleTabs.length})` : 'Tabs',
+          !isCollapsed,
+          () => { openTab(settings.homepage || 'lumen://newtab', 'New Tab'); setActiveSidebarId('home'); }
+        )}
+        {!isCollapsed && (settings.verticalTabs || visibleTabs.length > 4) && (
+          <div className="px-1.5 mb-1.5">
+            <div className="flex items-center gap-1.5 px-2 h-7 rounded-md bg-[var(--bg-input)] border border-[var(--border-color)]">
+              <Search size={11} className="text-[var(--text-muted)] shrink-0" />
+              <input
+                type="text"
+                value={tabSearch}
+                onChange={(e) => setTabSearch(e.target.value)}
+                placeholder="Search tabs..."
+                className="w-full bg-transparent text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
         <div className="space-y-0.5">
-          {visibleTabs.map((tab) => {
+          {filteredVisibleTabs.map((tab) => {
             const idx = tabs.findIndex((t) => t.id === tab.id);
             return (
             <div
@@ -366,6 +414,28 @@ export default function Sidebar() {
           ))}
         </div>
       )}
+
+      {/* Quick Tools: Session Snapshots & Resource Monitor */}
+      <div className="px-2 pb-1.5 pt-1 border-t border-[var(--border-color)]/60 space-y-0.5 shrink-0">
+        <button
+          onClick={() => setActiveSidebarId(activeSidebarId === 'snapshots' ? null : 'snapshots')}
+          title={isCollapsed ? 'Session Snapshots' : undefined}
+          className={`w-full flex items-center px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${inactiveItemClass}`}
+          style={activeSidebarId === 'snapshots' ? getActiveStyle() : { borderLeft: '2px solid transparent' }}
+        >
+          <Camera size={13} className="shrink-0" />
+          {!isCollapsed && <span className="ml-3 truncate leading-none">Snapshots</span>}
+        </button>
+        <button
+          onClick={() => setActiveSidebarId(activeSidebarId === 'monitor' ? null : 'monitor')}
+          title={isCollapsed ? 'Resource Monitor' : undefined}
+          className={`w-full flex items-center px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${inactiveItemClass}`}
+          style={activeSidebarId === 'monitor' ? getActiveStyle() : { borderLeft: '2px solid transparent' }}
+        >
+          <Activity size={13} className="shrink-0" />
+          {!isCollapsed && <span className="ml-3 truncate leading-none">Resource Monitor</span>}
+        </button>
+      </div>
 
       {/* Collapse toggle */}
       <SidebarFooter

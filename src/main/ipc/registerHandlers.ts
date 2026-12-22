@@ -238,6 +238,55 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     return tabManager.viewSource(validateOptionalString(tabId, 'tabId', 128));
   });
 
+  ipcMain.handle(IPC_CHANNELS.TABS.SET_SPLIT_VIEW, (event, secondaryTabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.setSplitView(validateNullableString(secondaryTabId, 'secondaryTabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.SET_SPLIT_RATIO, (event, ratio: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    if (typeof ratio !== 'number' || !Number.isFinite(ratio)) {
+      throw new Error('Invalid split ratio');
+    }
+    return tabManager.setSplitRatio(ratio);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.SWAP_SPLIT_VIEW, (event) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.swapSplitView();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.EXTRACT_READER, (event, tabId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.extractReaderArticle(validateOptionalString(tabId, 'tabId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.GET_METRICS, (event) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.getResourceMetrics();
+  });
+
+  // ── Session Snapshots IPC ─────────────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.SNAPSHOTS.LIST, (event) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.listSessionSnapshots();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SNAPSHOTS.SAVE, (event, name: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.saveSessionSnapshot(validateNonEmptyString(name, 'snapshot.name', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SNAPSHOTS.RESTORE, (event, id: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.restoreSessionSnapshot(validateNonEmptyString(id, 'snapshot.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SNAPSHOTS.DELETE, (event, id: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.deleteSessionSnapshot(validateNonEmptyString(id, 'snapshot.id', 128));
+  });
+
   // ── Downloads IPC ─────────────────────────────────────────────────────
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.LIST, (event) => {
     const { downloadManager } = resolveManagedWindow(event, windowManager);

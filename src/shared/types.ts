@@ -110,8 +110,69 @@ export interface TabsSnapshot {
   tabs: TabState[];
   groups: TabGroup[];
   activeTabId: string;
+  splitTabId: string | null;
+  splitRatio: number;
   activeWorkspaceId: string;
   canRestoreTab: boolean;
+}
+
+export interface SessionSnapshotMeta {
+  id: string;
+  name: string;
+  tabCount: number;
+  tabsPreview: Array<{ title: string; url: string }>;
+  createdAt: string;
+}
+
+export interface ReaderBlock {
+  type: 'h1' | 'h2' | 'h3' | 'p' | 'blockquote' | 'li';
+  text: string;
+}
+
+export interface ReaderArticle {
+  title: string;
+  byline: string;
+  siteName: string;
+  url: string;
+  excerpt: string;
+  wordCount: number;
+  readingTimeMinutes: number;
+  blocks: ReaderBlock[];
+}
+
+export interface ProcessMetricEntry {
+  pid: number;
+  type: string;
+  name: string;
+  memoryMB: number;
+  cpuPercent: number;
+}
+
+export interface TabResourceEntry {
+  tabId: string;
+  title: string;
+  url: string;
+  workspaceId: string;
+  status: 'active' | 'split' | 'background' | 'suspended' | 'internal';
+  osPid: number | null;
+  memoryMB: number;
+  cpuPercent: number;
+  isSuspended: boolean;
+  isAudible: boolean;
+}
+
+export interface ResourceMetricsSnapshot {
+  capturedAt: string;
+  totalMemoryMB: number;
+  totalCpuPercent: number;
+  processCount: number;
+  splitLayout: {
+    active: boolean;
+    leftBounds: ViewportBounds | null;
+    rightBounds: ViewportBounds | null;
+  };
+  tabs: TabResourceEntry[];
+  processes: ProcessMetricEntry[];
 }
 
 export interface ProfileRecord {
@@ -246,6 +307,10 @@ export type ShortcutAction =
   | 'bookmark-active'
   | 'find-in-page'
   | 'open-downloads'
+  | 'open-quick-commands'
+  | 'toggle-focus-mode'
+  | 'toggle-split-view'
+  | 'toggle-reader-mode'
   | 'reload'
   | 'stop'
   | 'go-back'
@@ -295,9 +360,20 @@ export interface LumenAPI {
     print: (tabId?: string) => Promise<void>;
     savePdf: (tabId?: string) => Promise<{ saved: boolean; filePath?: string }>;
     viewSource: (tabId?: string) => Promise<TabsSnapshot>;
+    setSplitView: (secondaryTabId: string | null) => Promise<TabsSnapshot>;
+    setSplitRatio: (ratio: number) => Promise<TabsSnapshot>;
+    swapSplitView: () => Promise<TabsSnapshot>;
+    extractReader: (tabId?: string) => Promise<ReaderArticle | null>;
+    getMetrics: () => Promise<ResourceMetricsSnapshot>;
     onStateUpdated: (callback: (snapshot: TabsSnapshot) => void) => () => void;
     onHistoryVisit: (callback: (visit: HistoryVisitEvent) => void) => () => void;
     onFindResult: (callback: (result: FindResultEvent) => void) => () => void;
+  };
+  snapshots: {
+    list: () => Promise<SessionSnapshotMeta[]>;
+    save: (name: string) => Promise<SessionSnapshotMeta>;
+    restore: (id: string) => Promise<TabsSnapshot>;
+    delete: (id: string) => Promise<SessionSnapshotMeta[]>;
   };
   downloads: {
     list: () => Promise<DownloadRecord[]>;

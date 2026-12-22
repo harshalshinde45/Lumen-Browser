@@ -166,6 +166,16 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
           },
         },
         {
+          label: 'Quick Commands & Unified Search',
+          accelerator: 'CmdOrCtrl+K',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            win.webContents.focus();
+            sendShortcut(win, 'open-quick-commands');
+          },
+        },
+        {
           label: 'Back',
           accelerator: isMac ? 'Cmd+[' : 'Alt+Left',
           click: () => {
@@ -252,6 +262,31 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
             const win = callbacks.getFocusedWindow();
             if (!win) return;
             callbacks.getTabManager(win)?.setZoom(1);
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'Toggle Focus Mode',
+          accelerator: 'CmdOrCtrl+Shift+F',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            sendShortcut(win, 'toggle-focus-mode');
+          },
+        },
+        {
+          label: 'Toggle Split View',
+          accelerator: 'CmdOrCtrl+Shift+S',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            sendShortcut(win, 'toggle-split-view');
+          },
+        },
+        {
+          label: 'Toggle Smart Reader',
+          accelerator: 'CmdOrCtrl+Shift+R',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            sendShortcut(win, 'toggle-reader-mode');
           },
         },
         { type: 'separator' },
@@ -358,6 +393,11 @@ export function showNativeTabContextMenu(
       label: tab.isMuted ? 'Unmute Site' : 'Mute Site',
       enabled: isWeb,
       click: () => tabManager.toggleMuteTab(tabId),
+    },
+    {
+      label: snap.splitTabId === tabId ? 'Close Split View' : 'Open in Split View',
+      enabled: isWeb && !isActive,
+      click: () => tabManager.setSplitView(snap.splitTabId === tabId ? null : tabId),
     },
     {
       label: 'Suspend Tab (Save Memory)',

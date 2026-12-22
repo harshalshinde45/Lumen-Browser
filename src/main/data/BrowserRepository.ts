@@ -7,6 +7,7 @@ import type {
   InstalledExtension,
   NoteItem,
   SearchHistoryItem,
+  SessionSnapshotMeta,
   ShortcutItem,
   SitePermissionRecord,
   TaskItem,
@@ -956,6 +957,82 @@ export class BrowserRepository {
   public removeInstalledExtension(id: string): void {
     if (!this.db.isOpen) return;
     this.db.prepare('DELETE FROM installed_extensions WHERE id = ?').run(id);
+  }
+
+  // ── Session Snapshots ─────────────────────────────────────────────────
+  public listSessionSnapshots(): SessionSnapshotMeta[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare('SELECT id, name, tab_count, payload_json, created_at FROM session_snapshots ORDER BY created_at DESC')
+      .all() as Array<{
+      id: string;
+      name: string;
+      tab_count: number;
+      payload_json: string;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => {
+      let tabsPreview: Array<{ title: string; url: string }> = [];
+      try {
+        const parsed = JSON.parse(r.payload_json) as PersistedSession;
+        if (Array.isArray(parsed.tabs)) {
+          tabsPreview = parsed.tabs.slice(0, 6).map((t) => ({
+            title: t.title || t.url,
+            url: t.url,
+          }));
+        }
+      } catch {
+        tabsPreview = [];
+      }
+      return {
+        id: r.id,
+        name: r.name,
+        tabCount: r.tab_count,
+        tabsPreview,
+        createdAt: r.created_at,
+      };
+    });
+  }
+
+  public saveSessionSnapshot(name: string, session: PersistedSession): SessionSnapshotMeta {
+    const id = mkId('snap');
+    const createdAt = new Date().toISOString();
+    const cleanName = name.trim() || `Snapshot ${new Date().toLocaleString()}`;
+    this.db
+      .prepare(
+        'INSERT INTO session_snapshots (id, name, tab_count, payload_json, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(id, cleanName, session.tabs.length, JSON.stringify(session), createdAt);
+
+    return {
+      id,
+      name: cleanName,
+      tabCount: session.tabs.length,
+      tabsPreview: session.tabs.slice(0, 6).map((t) => ({ title: t.title || t.url, url: t.url })),
+      createdAt,
+    };
+  }
+
+  public loadSessionSnapshotPayload(id: string): PersistedSession | null {
+    if (!this.db.isOpen) return null;
+    const row = this.db
+      .prepare('SELECT payload_json FROM session_snapshots WHERE id = ?')
+      .get(id) as { payload_json: string } | undefined;
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.payload_json) as PersistedSession;
+      if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  public deleteSessionSnapshot(id: string): SessionSnapshotMeta[] {
+    if (!this.db.isOpen) return [];
+    this.db.prepare('DELETE FROM session_snapshots WHERE id = ?').run(id);
+    return this.listSessionSnapshots();
   }
 
   // ── Clear Browsing Data ───────────────────────────────────────────────

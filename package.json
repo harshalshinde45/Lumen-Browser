@@ -1,7 +1,7 @@
 {
   "name": "lumen-browser",
   "private": true,
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0",
   "description": "Lumen Browser 2.0 — Next-Generation Desktop Browser",
   "type": "module",
   "main": "./out/main/index.js",
@@ -14,7 +14,8 @@
     "lint": "eslint src tests",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "electron-vite build && vitest run --config vitest.e2e.config.ts"
+    "test:e2e": "electron-vite build && vitest run --config vitest.e2e.config.ts",
+    "benchmark": "electron-vite build && node scripts/benchmark.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

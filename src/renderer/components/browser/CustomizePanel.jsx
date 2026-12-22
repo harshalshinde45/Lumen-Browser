@@ -171,6 +171,13 @@ export default function CustomizePanel() {
           <SliderRow label="Sidebar Width" value={settings.sidebarWidth} min={180} max={320} suffix="px"
             onChange={(v) => updateSettings({ sidebarWidth: v })} />
           <div className="flex items-center justify-between pt-1">
+            <div>
+              <span className="text-[11px] text-[var(--text-secondary)] block">Vertical Tabs</span>
+              <span className="text-[9px] text-[var(--text-muted)]">Hide top tab bar &amp; manage tabs in sidebar</span>
+            </div>
+            <Switch checked={Boolean(settings.verticalTabs)} onChange={(v) => updateSettings({ verticalTabs: v })} />
+          </div>
+          <div className="flex items-center justify-between pt-1">
             <span className="text-[11px] text-[var(--text-secondary)]">Animations</span>
             <Switch checked={settings.animationsEnabled} onChange={(v) => updateSettings({ animationsEnabled: v })} />
           </div>

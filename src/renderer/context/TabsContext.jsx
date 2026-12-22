@@ -31,6 +31,8 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
   const [tabs, setTabs] = useState(FALLBACK_TABS);
   const [groups, setGroups] = useState([]);
   const [activeTabId, setActiveTabId] = useState('tab-home');
+  const [splitTabId, setSplitTabId] = useState(null);
+  const [splitRatio, setSplitRatioState] = useState(0.5);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState('w-study');
   const [canRestoreTab, setCanRestoreTab] = useState(false);
 
@@ -44,6 +46,8 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
     setTabs(snapshot.tabs);
     setGroups(Array.isArray(snapshot.groups) ? snapshot.groups : []);
     setActiveTabId(snapshot.activeTabId);
+    setSplitTabId(snapshot.splitTabId ?? null);
+    if (typeof snapshot.splitRatio === 'number') setSplitRatioState(snapshot.splitRatio);
     if (snapshot.activeWorkspaceId) setActiveWorkspaceId(snapshot.activeWorkspaceId);
     setCanRestoreTab(Boolean(snapshot.canRestoreTab));
   }, []);
@@ -237,6 +241,32 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
     return snap;
   }, [isElectron, applySnapshot]);
 
+  const setSplitView = useCallback(async (secondaryTabId) => {
+    if (!isElectron || !window.lumen.tabs.setSplitView) return null;
+    const snap = await window.lumen.tabs.setSplitView(secondaryTabId);
+    applySnapshot(snap);
+    return snap;
+  }, [isElectron, applySnapshot]);
+
+  const setSplitRatio = useCallback(async (ratio) => {
+    if (!isElectron || !window.lumen.tabs.setSplitRatio) return null;
+    const snap = await window.lumen.tabs.setSplitRatio(ratio);
+    applySnapshot(snap);
+    return snap;
+  }, [isElectron, applySnapshot]);
+
+  const swapSplitView = useCallback(async () => {
+    if (!isElectron || !window.lumen.tabs.swapSplitView) return null;
+    const snap = await window.lumen.tabs.swapSplitView();
+    applySnapshot(snap);
+    return snap;
+  }, [isElectron, applySnapshot]);
+
+  const extractReader = useCallback(async (tabId) => {
+    if (!isElectron || !window.lumen.tabs.extractReader) return null;
+    return window.lumen.tabs.extractReader(tabId);
+  }, [isElectron]);
+
   const workspaceTabs = tabs.filter((t) => t.workspaceId === activeWorkspaceId);
   const canGoBack = Boolean(activeTab?.canGoBack);
   const canGoForward = Boolean(activeTab?.canGoForward);
@@ -253,6 +283,13 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
         groups,
         activeTab,
         activeTabId,
+        splitTabId,
+        splitRatio,
+        setSplitView,
+        setSplitRatio,
+        swapSplitView,
+        extractReader,
+        refreshSnapshotFromRestore: applySnapshot,
         selectTab,
         openTab,
         closeTab,

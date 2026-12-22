@@ -1,11 +1,16 @@
-import { BrowserWindow, clipboard, dialog, Menu, WebContentsView, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, WebContentsView, type MenuItemConstructorOptions } from 'electron';
 import { writeFileSync } from 'fs';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
   FindResultEvent,
   HistoryVisitEvent,
   NavigationError,
+  ProcessMetricEntry,
+  ReaderArticle,
+  ResourceMetricsSnapshot,
+  SessionSnapshotMeta,
   TabGroup,
+  TabResourceEntry,
   TabState,
   TabsSnapshot,
   ViewportBounds,
@@ -57,6 +62,10 @@ export class TabManager {
   private tabs: ManagedTab[] = [];
   private groups: TabGroup[] = [];
   private activeTabId: string = 'tab-home';
+  private splitTabId: string | null = null;
+  private splitRatio = 0.5;
+  private lastLeftBounds: ViewportBounds | null = null;
+  private lastRightBounds: ViewportBounds | null = null;
   private activeWorkspaceId: string = 'w-study';
   private closedTabStack: PersistedClosedTab[] = [];
   private viewportBounds: ViewportBounds = { x: 0, y: 0, width: 0, height: 0 };
@@ -186,13 +195,8 @@ export class TabManager {
     }, 250);
   }
 
-  public persistNow(): void {
-    if (!this.shouldPersistSession) return;
-    if (this.persistTimer) {
-      clearTimeout(this.persistTimer);
-      this.persistTimer = null;
-    }
-    const payload: PersistedSession = {
+  public buildPersistedSession(): PersistedSession {
+    return {
       version: 1,
       activeTabId: this.activeTabId,
       tabs: this.tabs.map((t) => ({
@@ -208,6 +212,15 @@ export class TabManager {
       closedTabStack: this.closedTabStack.slice(0, 25),
       savedAt: new Date().toISOString(),
     };
+  }
+
+  public persistNow(): void {
+    if (!this.shouldPersistSession) return;
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    const payload = this.buildPersistedSession();
     try {
       if (this.repository) {
         this.repository.saveSession(payload, 'primary');
@@ -224,6 +237,8 @@ export class TabManager {
       tabs: this.tabs.map((t) => ({ ...t.state })),
       groups: this.groups.map((g) => ({ ...g })),
       activeTabId: this.activeTabId,
+      splitTabId: this.splitTabId,
+      splitRatio: this.splitRatio,
       activeWorkspaceId: this.activeWorkspaceId,
       canRestoreTab: this.closedTabStack.length > 0,
     };
@@ -546,10 +561,71 @@ export class TabManager {
     managed.view = null;
   }
 
+  private canRenderView(managed: ManagedTab | undefined): managed is ManagedTab {
+    return Boolean(
+      managed &&
+        managed.view &&
+        !managed.view.webContents.isDestroyed() &&
+        !isInternalUrl(managed.state.url) &&
+        !managed.isShowingInternalOrigin &&
+        !managed.state.isSuspended &&
+        !managed.state.error
+    );
+  }
+
   public syncActiveViewVisibility(): void {
     if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
 
     const hasValidBounds = this.viewportBounds.width > 0 && this.viewportBounds.height > 0;
+    const activeManaged = this.tabs.find((t) => t.state.id === this.activeTabId);
+    const splitManaged =
+      this.splitTabId && this.splitTabId !== this.activeTabId
+        ? this.tabs.find((t) => t.state.id === this.splitTabId)
+        : undefined;
+
+    const splitActive =
+      Boolean(splitManaged) &&
+      this.viewportVisible &&
+      hasValidBounds &&
+      this.canRenderView(activeManaged) &&
+      this.canRenderView(splitManaged);
+
+    if (splitActive && activeManaged?.view && splitManaged?.view) {
+      const gap = 4;
+      const leftWidth = Math.max(200, Math.floor((this.viewportBounds.width - gap) * this.splitRatio));
+      const rightWidth = Math.max(200, this.viewportBounds.width - leftWidth - gap);
+      const leftBounds: ViewportBounds = {
+        x: this.viewportBounds.x,
+        y: this.viewportBounds.y,
+        width: leftWidth,
+        height: this.viewportBounds.height,
+      };
+      const rightBounds: ViewportBounds = {
+        x: this.viewportBounds.x + leftWidth + gap,
+        y: this.viewportBounds.y,
+        width: rightWidth,
+        height: this.viewportBounds.height,
+      };
+      this.lastLeftBounds = leftBounds;
+      this.lastRightBounds = rightBounds;
+
+      for (const managed of this.tabs) {
+        if (!managed.view) continue;
+        if (managed.state.id === activeManaged.state.id) {
+          managed.view.setBounds(leftBounds);
+          managed.view.setVisible(true);
+        } else if (managed.state.id === splitManaged.state.id) {
+          managed.view.setBounds(rightBounds);
+          managed.view.setVisible(true);
+        } else {
+          managed.view.setVisible(false);
+        }
+      }
+      return;
+    }
+
+    this.lastLeftBounds = null;
+    this.lastRightBounds = null;
 
     for (const managed of this.tabs) {
       if (!managed.view) continue;
@@ -557,14 +633,12 @@ export class TabManager {
         this.viewportVisible &&
         hasValidBounds &&
         managed.state.id === this.activeTabId &&
-        !isInternalUrl(managed.state.url) &&
-        !managed.isShowingInternalOrigin &&
-        !managed.state.isSuspended &&
-        !managed.state.error;
+        this.canRenderView(managed);
 
       if (shouldShow) {
         managed.view.setBounds(this.viewportBounds);
         managed.view.setVisible(true);
+        this.lastLeftBounds = { ...this.viewportBounds };
       } else {
         managed.view.setVisible(false);
       }
@@ -676,10 +750,17 @@ export class TabManager {
     this.destroyTabView(target);
     this.tabs.splice(idx, 1);
 
+    if (this.splitTabId === tabId) {
+      this.splitTabId = null;
+    }
+
     if (this.activeTabId === tabId) {
       const nextIdx = Math.max(0, Math.min(idx - 1, this.tabs.length - 1));
       const nextTab = this.tabs[nextIdx];
       this.activeTabId = nextTab.state.id;
+      if (this.splitTabId === this.activeTabId) {
+        this.splitTabId = null;
+      }
       nextTab.state.lastActiveAt = Date.now();
       if (nextTab.state.isSuspended) {
         this.wakeTab(nextTab);
@@ -821,9 +902,10 @@ export class TabManager {
   public suspendTab(tabId: string): TabsSnapshot {
     const managed = this.tabs.find((t) => t.state.id === tabId);
     if (!managed) return this.getSnapshot();
-    // Never suspend active tab, internal pages, or audible tabs
+    // Never suspend active tab, split tab, internal pages, or audible tabs
     if (
       managed.state.id === this.activeTabId ||
+      managed.state.id === this.splitTabId ||
       isInternalUrl(managed.state.url) ||
       managed.state.isAudible ||
       managed.state.isSuspended
@@ -842,6 +924,7 @@ export class TabManager {
     for (const managed of this.tabs) {
       if (
         managed.state.id === this.activeTabId ||
+        managed.state.id === this.splitTabId ||
         managed.state.isPinned ||
         managed.state.isAudible ||
         managed.state.isSuspended ||
@@ -1207,6 +1290,254 @@ export class TabManager {
     if (!this.hostWindow.isDestroyed()) {
       this.hostWindow.webContents.session.downloadURL(url);
     }
+  }
+
+  // ── Phase 8 Distinctive Features: Split View, Smart Reader, Snapshots, Resource Monitor ──
+  public setSplitView(secondaryTabId: string | null): TabsSnapshot {
+    if (!secondaryTabId || secondaryTabId === this.activeTabId) {
+      this.splitTabId = null;
+      this.syncActiveViewVisibility();
+      this.emitState(false);
+      return this.getSnapshot();
+    }
+
+    const target = this.tabs.find((t) => t.state.id === secondaryTabId);
+    if (!target || isInternalUrl(target.state.url)) {
+      this.splitTabId = null;
+      this.syncActiveViewVisibility();
+      this.emitState(false);
+      return this.getSnapshot();
+    }
+
+    this.splitTabId = target.state.id;
+    target.state.lastActiveAt = Date.now();
+    if (target.state.isSuspended || !target.view) {
+      this.wakeTab(target);
+    }
+    this.syncActiveViewVisibility();
+    this.emitState(false);
+    return this.getSnapshot();
+  }
+
+  public setSplitRatio(ratio: number): TabsSnapshot {
+    this.splitRatio = Math.min(0.75, Math.max(0.25, Math.round(ratio * 100) / 100));
+    this.syncActiveViewVisibility();
+    this.emitState(false);
+    return this.getSnapshot();
+  }
+
+  public swapSplitView(): TabsSnapshot {
+    if (!this.splitTabId || this.splitTabId === this.activeTabId) {
+      return this.getSnapshot();
+    }
+    const prevActive = this.activeTabId;
+    this.activeTabId = this.splitTabId;
+    this.splitTabId = prevActive;
+    this.syncActiveViewVisibility();
+    this.emitState(false);
+    return this.getSnapshot();
+  }
+
+  public async extractReaderArticle(tabId?: string): Promise<ReaderArticle | null> {
+    const managed = this.tabs.find((t) => t.state.id === (tabId || this.activeTabId));
+    if (!managed?.view || managed.view.webContents.isDestroyed() || managed.isShowingInternalOrigin) {
+      return null;
+    }
+
+    const script = `(() => {
+      const root = document.querySelector('article') || document.querySelector('main') || document.querySelector('[role="main"]') || document.body;
+      if (!root) return null;
+      const clone = root.cloneNode(true);
+      clone.querySelectorAll('script, style, noscript, iframe, nav, footer, aside, header, form, button, svg, [aria-hidden="true"]').forEach(el => el.remove());
+
+      const blocks = [];
+      const seen = new Set();
+      const nodes = clone.querySelectorAll('h1, h2, h3, p, blockquote, li');
+      nodes.forEach((node) => {
+        const text = (node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (!text) return;
+        const tag = node.tagName.toLowerCase();
+        if ((tag === 'p' || tag === 'li') && text.length < 25) return;
+        if (seen.has(text)) return;
+        seen.add(text);
+        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'p' || tag === 'blockquote' || tag === 'li') {
+          blocks.push({ type: tag, text });
+        }
+      });
+
+      const title =
+        (document.querySelector('meta[property="og:title"]')?.getAttribute('content')) ||
+        (document.querySelector('article h1, main h1, h1')?.textContent || '').trim() ||
+        document.title ||
+        location.hostname;
+      const byline =
+        (document.querySelector('meta[name="author"]')?.getAttribute('content')) ||
+        (document.querySelector('[rel="author"], .author, .byline')?.textContent || '').trim() ||
+        '';
+      const siteName =
+        (document.querySelector('meta[property="og:site_name"]')?.getAttribute('content')) ||
+        location.hostname.replace(/^www\\./, '');
+      const excerpt =
+        (document.querySelector('meta[name="description"]')?.getAttribute('content')) ||
+        (blocks.find(b => b.type === 'p')?.text || '').slice(0, 220);
+
+      const fullText = blocks.map(b => b.text).join(' ');
+      const wordCount = fullText ? fullText.split(/\\s+/).filter(Boolean).length : 0;
+      const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 220));
+
+      return {
+        title: title.slice(0, 240),
+        byline: byline.slice(0, 120),
+        siteName: siteName.slice(0, 120),
+        url: location.href,
+        excerpt,
+        wordCount,
+        readingTimeMinutes,
+        blocks: blocks.slice(0, 250),
+      };
+    })()`;
+
+    try {
+      const result = (await managed.view.webContents.executeJavaScript(script, true)) as ReaderArticle | null;
+      if (!result || !Array.isArray(result.blocks)) return null;
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  public getResourceMetrics(): ResourceMetricsSnapshot {
+    const appMetrics = app.getAppMetrics();
+    const pidMap = new Map<number, { memoryMB: number; cpuPercent: number }>();
+
+    let totalMemoryMB = 0;
+    let totalCpuPercent = 0;
+
+    const processes: ProcessMetricEntry[] = appMetrics.map((m) => {
+      const memMB = Math.round(((m.memory?.workingSetSize || 0) / 1024) * 10) / 10;
+      const cpu = Math.round((m.cpu?.percentCPUUsage || 0) * 10) / 10;
+      totalMemoryMB += memMB;
+      totalCpuPercent += cpu;
+      pidMap.set(m.pid, { memoryMB: memMB, cpuPercent: cpu });
+      return {
+        pid: m.pid,
+        type: m.type,
+        name: m.name || m.type,
+        memoryMB: memMB,
+        cpuPercent: cpu,
+      };
+    });
+
+    const tabs: TabResourceEntry[] = this.tabs.map((managed) => {
+      const isInternal = isInternalUrl(managed.state.url) || managed.isShowingInternalOrigin;
+      const hasLiveView = Boolean(managed.view && !managed.view.webContents.isDestroyed());
+      const osPid = hasLiveView ? managed.view!.webContents.getOSProcessId() : null;
+      const proc = osPid !== null ? pidMap.get(osPid) : undefined;
+
+      let status: TabResourceEntry['status'] = 'background';
+      if (isInternal) status = 'internal';
+      else if (managed.state.isSuspended || !hasLiveView) status = 'suspended';
+      else if (managed.state.id === this.activeTabId) status = 'active';
+      else if (managed.state.id === this.splitTabId) status = 'split';
+
+      return {
+        tabId: managed.state.id,
+        title: managed.state.title,
+        url: managed.state.url,
+        workspaceId: managed.state.workspaceId,
+        status,
+        osPid,
+        memoryMB: proc?.memoryMB ?? 0,
+        cpuPercent: proc?.cpuPercent ?? 0,
+        isSuspended: managed.state.isSuspended,
+        isAudible: managed.state.isAudible,
+      };
+    });
+
+    return {
+      capturedAt: new Date().toISOString(),
+      totalMemoryMB: Math.round(totalMemoryMB * 10) / 10,
+      totalCpuPercent: Math.round(totalCpuPercent * 10) / 10,
+      processCount: processes.length,
+      splitLayout: {
+        active: Boolean(this.lastLeftBounds && this.lastRightBounds),
+        leftBounds: this.lastLeftBounds ? { ...this.lastLeftBounds } : null,
+        rightBounds: this.lastRightBounds ? { ...this.lastRightBounds } : null,
+      },
+      tabs,
+      processes: processes.sort((a, b) => b.memoryMB - a.memoryMB),
+    };
+  }
+
+  public listSessionSnapshots(): SessionSnapshotMeta[] {
+    return this.repository?.listSessionSnapshots() ?? [];
+  }
+
+  public saveSessionSnapshot(name: string): SessionSnapshotMeta {
+    if (!this.repository) {
+      throw new Error('Session snapshots require a persistent profile database.');
+    }
+    return this.repository.saveSessionSnapshot(name, this.buildPersistedSession());
+  }
+
+  public restoreSessionSnapshot(id: string): TabsSnapshot {
+    if (!this.repository) return this.getSnapshot();
+    const payload = this.repository.loadSessionSnapshotPayload(id);
+    if (!payload) return this.getSnapshot();
+
+    // Tear down existing views cleanly
+    this.splitTabId = null;
+    for (const managed of this.tabs) {
+      this.destroyTabView(managed);
+    }
+    this.tabs = [];
+    this.groups = (payload.groups || []).map((g) => ({ ...g }));
+    this.closedTabStack = [];
+    this.activeTabId = payload.activeTabId;
+
+    for (const rec of payload.tabs) {
+      const internal = isInternalUrl(rec.url);
+      const isActive = rec.id === payload.activeTabId;
+      const shouldStartSuspended = !internal && !isActive;
+
+      const managed: ManagedTab = {
+        state: {
+          ...this.createDefaultTabState(
+            rec.id,
+            rec.url,
+            rec.title,
+            rec.isPinned,
+            rec.workspaceId,
+            rec.groupId,
+            shouldStartSuspended
+          ),
+          favicon: rec.favicon || '',
+        },
+        view: null,
+        hasInternalOrigin: internal,
+        isShowingInternalOrigin: internal,
+      };
+      this.tabs.push(managed);
+
+      if (isActive && !internal) {
+        this.wakeTab(managed);
+      }
+    }
+
+    if (this.tabs.length > 0 && !this.tabs.some((t) => t.state.id === this.activeTabId)) {
+      this.activeTabId = this.tabs[0].state.id;
+    }
+    const active = this.tabs.find((t) => t.state.id === this.activeTabId);
+    if (active) this.activeWorkspaceId = active.state.workspaceId;
+
+    this.syncActiveViewVisibility();
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public deleteSessionSnapshot(id: string): SessionSnapshotMeta[] {
+    if (!this.repository) return [];
+    return this.repository.deleteSessionSnapshot(id);
   }
 
   public destroy(): void {

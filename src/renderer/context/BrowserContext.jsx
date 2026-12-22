@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
   layoutDensity: 'comfortable',
   sidebarWidth: 240,
   isSidebarCollapsed: false,
+  verticalTabs: false,
   homepage: INTERNAL_NEWTAB_URL,
   searchEngine: DEFAULT_SEARCH_ENGINE_URL,
   searchEngineName: 'Google',
