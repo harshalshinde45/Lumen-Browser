@@ -102,6 +102,7 @@ export const IPC_CHANNELS = {
     STATE_UPDATED: 'lumen:window:state-updated',
     SHOW_TAB_CONTEXT_MENU: 'lumen:window:show-tab-context-menu',
     SHOW_PROFILE_MENU: 'lumen:window:show-profile-menu',
+    SHOW_BROWSER_MENU: 'lumen:window:show-browser-menu',
     SHORTCUT_TRIGGERED: 'lumen:window:shortcut-triggered',
   },
   DATA: {

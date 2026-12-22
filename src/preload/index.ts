@@ -133,6 +133,7 @@ const lumenAPI: LumenAPI = {
     showTabContextMenu: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.SHOW_TAB_CONTEXT_MENU, tabId),
     showProfileMenu: (profiles: ProfileMenuItem[]) =>
       ipcRenderer.invoke(IPC_CHANNELS.WINDOW.SHOW_PROFILE_MENU, profiles),
+    showBrowserMenu: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.SHOW_BROWSER_MENU),
     onStateUpdated: (cb) => subscribe<WindowState>(IPC_CHANNELS.WINDOW.STATE_UPDATED, cb),
     onShortcut: (cb) => subscribe<ShortcutAction>(IPC_CHANNELS.WINDOW.SHORTCUT_TRIGGERED, cb),
   },

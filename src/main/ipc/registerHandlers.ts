@@ -11,7 +11,7 @@ import type {
   WindowState,
 } from '@shared/types';
 import type { ManagedWindow, WindowManager } from '../window/WindowManager';
-import { showNativeProfileMenu, showNativeTabContextMenu } from '../window/MenuBuilder';
+import { showNativeBrowserMenu, showNativeProfileMenu, showNativeTabContextMenu } from '../window/MenuBuilder';
 import {
   assertTrustedSender,
   validateBoolean,
@@ -738,6 +738,14 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     const { window } = resolveManagedWindow(event, windowManager);
     return showNativeProfileMenu(window, validateProfileMenuItems(profiles), () => {
       windowManager.createMainWindow({ isPrivate: true });
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WINDOW.SHOW_BROWSER_MENU, (event) => {
+    const managed = resolveManagedWindow(event, windowManager);
+    showNativeBrowserMenu(managed.window, managed.tabManager, {
+      createWindow: () => windowManager.createMainWindow({ restoreSession: false, profileId: managed.profile.id }),
+      createPrivateWindow: () => windowManager.createMainWindow({ isPrivate: true }),
     });
   });
 

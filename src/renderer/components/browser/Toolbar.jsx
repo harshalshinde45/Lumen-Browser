@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useContext, useRef, useCallback } from 'react';
 import {
-  ArrowLeft, ArrowRight, RotateCw, Plus, X, Lock, Unlock, Search, Star,
-  History as HistoryIcon, Bookmark, Settings, SlidersHorizontal,
-  Loader2, Square, Volume2, VolumeX, Pin, Terminal, Moon, Download, ChevronUp, ChevronDown, Shield, Puzzle,
-  Columns2, EyeOff, Eye, BookOpen, Command, ArrowLeftRight
+  ArrowLeft, ArrowRight, RotateCw, X, Lock, Unlock, Search, Star,
+  SlidersHorizontal, Square, Download, ChevronUp, ChevronDown, Shield, Puzzle,
+  Columns2, EyeOff, Eye, BookOpen, Command, ArrowLeftRight, MoreHorizontal, PanelLeft
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
 import useTabs from '../../hooks/useTabs';
 import { buildSuggestions } from './OmniboxDropdown';
+import TabBar from './TabBar';
 import WindowControls from './WindowControls';
 
 export default function Toolbar({
@@ -18,38 +18,33 @@ export default function Toolbar({
   onToggleReaderMode,
   isReaderOpen = false,
   onOpenCommandPalette,
+  platform = 'darwin',
 }) {
   const {
     activeSidebarId, setActiveSidebarId,
     bookmarks, addBookmark, removeBookmark,
     profiles, activeProfile, isPrivate, changeProfile,
-    settings, history, downloads, privacyStats,
+    settings, updateSettings, history, downloads, privacyStats,
   } = useContext(BrowserContext);
 
   const {
-    activeTab, activeTabId, tabs, workspaceTabs, groups,
+    activeTab, activeTabId, tabs,
     splitTabId, splitRatio, setSplitView, setSplitRatio, swapSplitView,
-    openTab, closeTab, selectTab,
     refreshTab, stopLoading,
     navigateActiveTab,
     goBack, goForward,
     canGoBack, canGoForward,
-    toggleMuteTab, openDevTools,
-    reorderTabs, updateGroup,
   } = useTabs();
 
-  const visibleTabs = workspaceTabs && workspaceTabs.length > 0 ? workspaceTabs : tabs;
   const splitTab = splitTabId ? tabs.find((t) => t.id === splitTabId) : null;
-  const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
-  const showHorizontalTabs = !isFocusMode && !settings.verticalTabs;
+  const isMac = platform === 'darwin';
+  const showHorizontalTabBar = !isFocusMode && !settings.verticalTabs;
 
   const [inputValue, setInputValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [showDropdown, setShowDropdown] = useState(false);
-  const [dragIndex, setDragIndex] = useState(null);
-  const [dragOverIndex, setDragOverIndex] = useState(null);
   const [showFindBar, setShowFindBar] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findMatches, setFindMatches] = useState({ active: 0, total: 0 });
@@ -89,7 +84,6 @@ export default function Toolbar({
     else addBookmark({ title: activeTab.title || activeTab.url, url: activeTab.url, folder: 'General' });
   }, [hasUrl, activeTab, bookmarks, removeBookmark, addBookmark]);
 
-  // Subscribe to Chromium Find-in-Page results
   useEffect(() => {
     if (!window.lumen?.tabs?.onFindResult) return;
     return window.lumen.tabs.onFindResult((res) => {
@@ -104,7 +98,6 @@ export default function Toolbar({
     window.lumen?.tabs?.stopFindInPage?.();
   }, []);
 
-  // Listen for native Electron application-level shortcuts
   useEffect(() => {
     if (!window.lumen?.window?.onShortcut) return;
     return window.lumen.window.onShortcut((action) => {
@@ -122,16 +115,9 @@ export default function Toolbar({
           findInputRef.current?.focus();
           findInputRef.current?.select();
         }, 30);
-      } else if (action === 'open-downloads') {
-        setActiveSidebarId('downloads');
       }
     });
   }, [setActiveSidebarId, handleBookmarkToggle]);
-
-  const handleNewTab = useCallback(() => {
-    openTab(settings.homepage || 'lumen://newtab', 'New Tab');
-    setActiveSidebarId('home');
-  }, [openTab, setActiveSidebarId, settings.homepage]);
 
   const navigate = useCallback(
     (rawValue) => {
@@ -141,11 +127,7 @@ export default function Toolbar({
       if (!normalized) return;
 
       navigateActiveTab(val, { searchEngine: settings.searchEngine });
-      if (!isInternalUrl(normalized.url)) {
-        setActiveSidebarId(null);
-      } else {
-        setActiveSidebarId('home');
-      }
+      setActiveSidebarId(isInternalUrl(normalized.url) ? 'home' : null);
       inputRef.current?.blur();
     },
     [navigateActiveTab, settings.searchEngine, setActiveSidebarId]
@@ -174,7 +156,7 @@ export default function Toolbar({
 
   const handleFocus = () => {
     setIsFocused(true);
-    setTimeout(() => inputRef.current?.select(), 30);
+    setTimeout(() => inputRef.current?.select(), 25);
   };
 
   const handleBlur = () => {
@@ -213,11 +195,8 @@ export default function Toolbar({
     }
   };
 
-  const handleTabClick = (tab) => {
-    selectTab(tab.id);
-    if (!isInternalUrl(tab.url)) {
-      setActiveSidebarId(null);
-    }
+  const handleOpenBrowserMenu = () => {
+    void window.lumen?.window?.showBrowserMenu?.();
   };
 
   const handleTogglePanel = (viewId) => {
@@ -228,15 +207,14 @@ export default function Toolbar({
     }
   };
 
-  const groupMap = new Map((groups || []).map((g) => [g.id, g]));
-  const renderedGroups = new Set();
-
-  const navBtn = (disabled, onClick, icon, title) => (
+  const navBtn = (disabled, onClick, icon, label) => (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
-      title={title}
-      className={`p-1.5 rounded-md transition-all duration-150 active:scale-90 app-no-drag ${
+      aria-label={label}
+      title={label}
+      className={`h-8 w-8 flex items-center justify-center rounded-[var(--radius-sm)] transition-colors shrink-0 app-no-drag ${
         disabled
           ? 'opacity-30 cursor-default text-[var(--text-muted)]'
           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -246,267 +224,157 @@ export default function Toolbar({
     </button>
   );
 
-  const toolBtn = (icon, label, viewId, isActive) => (
-    <button
-      onClick={() => handleTogglePanel(viewId)}
-      title={label}
-      className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
-        isActive
-          ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
-          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-      }`}
-    >
-      {icon}
-    </button>
-  );
-
   return (
-    <div className="flex flex-col shrink-0 border-b border-[var(--border-color)] bg-[var(--bg-surface)]">
-      {/* Main Toolbar Row */}
-      <div className={`${isFocusMode ? 'h-11' : 'h-14'} flex items-center w-full justify-between gap-3 px-4 app-drag ${isFocusMode && isMac ? 'pl-20' : ''}`}>
-        {/* Left: Scrollable tab strip (hidden in Vertical Tabs & Focus Mode) */}
-        {showHorizontalTabs && (
-        <div className="flex items-center gap-1.5 min-w-0 app-no-drag">
-          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar max-w-[380px] py-1">
-            {visibleTabs.map((tab) => {
-              const idx = tabs.findIndex((t) => t.id === tab.id);
-              const isActive = tab.id === activeTabId;
-              const group = tab.groupId ? groupMap.get(tab.groupId) : null;
-              const showGroupPill = group && !renderedGroups.has(group.id);
-              if (showGroupPill) renderedGroups.add(group.id);
+    <header className="relative flex flex-col shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-color)]">
+      {/* Layer A: Dedicated Horizontal Tab Bar (hidden in Vertical Tabs & Focus Mode) */}
+      {showHorizontalTabBar && <TabBar onOpenCommandPalette={onOpenCommandPalette} />}
 
-              // Hide non-active tabs when their group is collapsed
-              const hiddenByGroup = Boolean(group?.collapsed && !isActive);
-
-              return (
-                <React.Fragment key={tab.id}>
-                  {showGroupPill && (
-                    <button
-                      onClick={() => updateGroup(group.id, { collapsed: !group.collapsed })}
-                      title={`${group.name} (${group.collapsed ? 'Click to expand' : 'Click to collapse'})`}
-                      className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold shrink-0 transition-opacity hover:opacity-90"
-                      style={{
-                        backgroundColor: `${group.color}22`,
-                        color: group.color,
-                        border: `1px solid ${group.color}55`,
-                      }}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: group.color }} />
-                      <span className="max-w-[70px] truncate">{group.name}</span>
-                    </button>
-                  )}
-
-                  {!hiddenByGroup && (
-                    <div
-                      draggable
-                      onDragStart={(e) => {
-                        setDragIndex(idx);
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        if (dragOverIndex !== idx) setDragOverIndex(idx);
-                      }}
-                      onDragLeave={() => {
-                        if (dragOverIndex === idx) setDragOverIndex(null);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        if (dragIndex !== null && dragIndex !== idx) {
-                          reorderTabs(dragIndex, idx);
-                        }
-                        setDragIndex(null);
-                        setDragOverIndex(null);
-                      }}
-                      onDragEnd={() => {
-                        setDragIndex(null);
-                        setDragOverIndex(null);
-                      }}
-                      onClick={() => handleTabClick(tab)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        window.lumen?.window?.showTabContextMenu?.(tab.id);
-                      }}
-                      onAuxClick={(e) => {
-                        if (e.button === 1) closeTab(tab.id);
-                      }}
-                      title={tab.isSuspended ? `${tab.title} (Suspended to save memory)` : tab.title}
-                      className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-default transition-all shrink-0 border ${
-                        isActive
-                          ? 'bg-[var(--bg-card)] border-[var(--border-accent)] text-[var(--text-primary)] shadow-sm'
-                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                      } ${tab.isSuspended ? 'opacity-65' : ''} ${
-                        dragOverIndex === idx && dragIndex !== idx ? 'ring-1 ring-[var(--accent)]' : ''
-                      }`}
-                      style={group ? { borderBottomColor: group.color, borderBottomWidth: 2 } : undefined}
-                    >
-                      {tab.isLoading ? (
-                        <Loader2 size={11} className="animate-spin shrink-0 text-[var(--accent)]" />
-                      ) : tab.isSuspended ? (
-                        <Moon size={11} className="shrink-0 text-[var(--text-muted)]" />
-                      ) : tab.favicon ? (
-                        <img
-                          src={tab.favicon}
-                          alt=""
-                          className="w-3.5 h-3.5 object-contain shrink-0 rounded-sm"
-                          onError={(e) => { e.target.style.display = 'none'; }}
-                        />
-                      ) : (
-                        <div className="w-2 h-2 rounded-full shrink-0 bg-[var(--accent)]" />
-                      )}
-
-                      {tab.isPinned && <Pin size={10} className="shrink-0 text-[var(--accent)]" />}
-                      {!tab.isPinned && (
-                        <span className="truncate max-w-[110px] font-medium">{tab.title}</span>
-                      )}
-
-                      {(tab.isAudible || tab.isMuted) && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleMuteTab(tab.id);
-                          }}
-                          title={tab.isMuted ? 'Unmute tab' : 'Mute tab'}
-                          className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
-                        >
-                          {tab.isMuted ? <VolumeX size={11} /> : <Volume2 size={11} className="text-[var(--accent)]" />}
-                        </button>
-                      )}
-
-                      {!tab.isPinned && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            closeTab(tab.id);
-                          }}
-                          className="p-0.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </div>
-
-          <button
-            onClick={handleNewTab}
-            title="New Tab (Cmd/Ctrl+T)"
-            className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90 shrink-0"
-          >
-            <Plus size={15} />
-          </button>
-        </div>
-        )}
-
-        {/* Center: Navigation + Omnibox */}
-        <div className={`flex items-center gap-1.5 flex-1 ${isFocusMode || settings.verticalTabs ? 'max-w-[760px] mx-auto' : 'max-w-[600px]'} app-no-drag`}>
+      {/* Layer B: Dedicated Navigation Toolbar (44px) — Address bar is always prominent */}
+      <nav
+        aria-label="Browser navigation"
+        className={`h-[44px] flex items-center justify-between gap-2 px-3 ${
+          !showHorizontalTabBar ? 'app-drag' : ''
+        } ${isFocusMode && isMac ? 'pl-20' : ''}`}
+      >
+        {/* Left: Sidebar Toggle + Back / Forward / Reload */}
+        <div className="flex items-center gap-0.5 shrink-0 app-no-drag">
+          {!isFocusMode &&
+            navBtn(
+              false,
+              () => updateSettings({ isSidebarCollapsed: !settings.isSidebarCollapsed }),
+              <PanelLeft size={15} />,
+              settings.isSidebarCollapsed ? 'Expand Sidebar (Cmd/Ctrl+B)' : 'Collapse Sidebar (Cmd/Ctrl+B)'
+            )}
           {navBtn(!canGoBack, () => goBack(activeTabId), <ArrowLeft size={15} />, 'Back')}
           {navBtn(!canGoForward, () => goForward(activeTabId), <ArrowRight size={15} />, 'Forward')}
           {activeTab?.isLoading
-            ? navBtn(false, () => stopLoading(activeTabId), <Square size={14} />, 'Stop Loading')
+            ? navBtn(false, () => stopLoading(activeTabId), <Square size={13} />, 'Stop Loading')
             : navBtn(isLumenProtocol, () => refreshTab(activeTabId), <RotateCw size={15} />, 'Reload')}
-
-          <form onSubmit={handleSubmit} className="flex-1 relative">
-            <div
-              className={`flex items-center w-full h-9 rounded-full px-3.5 transition-all duration-200 border ${
-                isFocused
-                  ? 'bg-[var(--bg-input-focus)] border-[var(--border-accent)] shadow-md'
-                  : 'bg-[var(--bg-input)] border-[var(--border-color)] hover:border-[var(--border-hover)]'
-              }`}
-            >
-              <span className="mr-2 shrink-0 text-[var(--text-muted)]" title={isHttps ? 'Secure HTTPS connection' : isHttp ? 'Not Secure (HTTP)' : 'Search'}>
-                {isLumenProtocol ? (
-                  <Search size={13} />
-                ) : isHttps ? (
-                  <Lock size={12} className="text-emerald-500" />
-                ) : (
-                  <Unlock size={12} className="text-amber-400" />
-                )}
-              </span>
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                onFocus={handleFocus}
-                onBlur={handleBlur}
-                onKeyDown={handleKeyDown}
-                placeholder={`Search or enter address — ${settings.searchEngineName || 'Google'}`}
-                className="w-full bg-transparent text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
-                spellCheck={false}
-                autoComplete="off"
-              />
-              {zoomPercent !== 100 && hasUrl && (
-                <button
-                  type="button"
-                  onClick={() => window.lumen?.tabs?.setZoom?.(1, activeTabId)}
-                  title="Click to reset zoom to 100%"
-                  className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[10px] font-mono text-[var(--accent)] shrink-0"
-                >
-                  {zoomPercent}%
-                </button>
-              )}
-              {hasUrl && onToggleReaderMode && (
-                <button
-                  type="button"
-                  onClick={onToggleReaderMode}
-                  title="Smart Reader Mode (Cmd/Ctrl+Shift+R)"
-                  className={`ml-1.5 shrink-0 p-1 rounded transition-colors ${
-                    isReaderOpen
-                      ? 'text-[var(--accent)] bg-[var(--bg-active)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <BookOpen size={13} />
-                </button>
-              )}
-              {hasUrl && (
-                <button
-                  type="button"
-                  onClick={handleBookmarkToggle}
-                  title={isBookmarked ? 'Remove bookmark' : 'Bookmark this page (Cmd/Ctrl+D)'}
-                  className="ml-1.5 shrink-0 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-                  style={isBookmarked ? { color: 'var(--accent)' } : {}}
-                >
-                  <Star size={13} fill={isBookmarked ? 'currentColor' : 'none'} />
-                </button>
-              )}
-            </div>
-          </form>
         </div>
 
-        {/* Right: Tool Icons + Native Profile Menu + Window Controls */}
+        {/* Center: Prominent Address & Search Bar (guaranteed generous width at all window sizes) */}
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 min-w-[200px] max-w-[760px] mx-auto relative app-no-drag"
+        >
+          <div
+            className={`flex items-center w-full h-8 rounded-[var(--radius-md)] px-2.5 transition-all border ${
+              isFocused
+                ? 'bg-[var(--bg-input-focus)] border-[var(--accent)] ring-2 ring-[var(--accent)]/15'
+                : 'bg-[var(--bg-input)] border-[var(--border-color)] hover:border-[var(--border-hover)]'
+            }`}
+          >
+            <span
+              className="mr-2 shrink-0 flex items-center text-[var(--text-muted)]"
+              title={isHttps ? 'Secure HTTPS connection' : isHttp ? 'Not Secure (HTTP)' : 'Search'}
+            >
+              {isLumenProtocol ? (
+                <Search size={13} aria-hidden="true" />
+              ) : isHttps ? (
+                <Lock size={13} aria-hidden="true" className="text-emerald-500" />
+              ) : (
+                <Unlock size={13} aria-hidden="true" className="text-amber-500" />
+              )}
+            </span>
+
+            <input
+              ref={inputRef}
+              type="text"
+              aria-label="Address and search bar"
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+              onKeyDown={handleKeyDown}
+              placeholder={`Search or enter address — ${settings.searchEngineName || 'Google'}`}
+              className="w-full min-w-0 bg-transparent text-[13px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+              spellCheck={false}
+              autoComplete="off"
+            />
+
+            {zoomPercent !== 100 && hasUrl && (
+              <button
+                type="button"
+                onClick={() => window.lumen?.tabs?.setZoom?.(1, activeTabId)}
+                aria-label={`Page zoom ${zoomPercent} percent, click to reset`}
+                title="Click to reset zoom to 100%"
+                className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[11px] font-mono tabular-nums text-[var(--accent)] shrink-0"
+              >
+                {zoomPercent}%
+              </button>
+            )}
+
+            {hasUrl && onToggleReaderMode && (
+              <button
+                type="button"
+                onClick={onToggleReaderMode}
+                aria-label="Toggle Smart Reader Mode"
+                aria-pressed={isReaderOpen}
+                title="Smart Reader Mode (Cmd/Ctrl+Shift+R)"
+                className={`ml-1 shrink-0 p-1 rounded-[var(--radius-sm)] transition-colors ${
+                  isReaderOpen
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <BookOpen size={14} />
+              </button>
+            )}
+
+            {hasUrl && (
+              <button
+                type="button"
+                onClick={handleBookmarkToggle}
+                aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark this page'}
+                aria-pressed={isBookmarked}
+                title={isBookmarked ? 'Remove bookmark' : 'Bookmark this page (Cmd/Ctrl+D)'}
+                className="ml-1 shrink-0 p-1 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                style={isBookmarked ? { color: 'var(--accent)' } : undefined}
+              >
+                <Star size={14} fill={isBookmarked ? 'currentColor' : 'none'} />
+              </button>
+            )}
+          </div>
+        </form>
+
+        {/* Right: Clean essential tools + responsive progressive folding into native Browser Menu */}
         <div className="flex items-center gap-0.5 shrink-0 app-no-drag">
           {isFocusMode ? (
             <>
               <button
+                type="button"
                 onClick={onToggleFocusMode}
+                aria-label="Exit Focus Mode"
                 title="Exit Focus Mode (Cmd/Ctrl+Shift+F)"
-                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-active)] text-[var(--accent)] border border-[var(--border-accent)] flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                className="h-7 px-2.5 rounded-[var(--radius-md)] text-xs font-medium bg-[var(--bg-active)] text-[var(--accent)] border border-[var(--border-accent)] flex items-center gap-1.5 hover:brightness-110 transition-all"
               >
-                <Eye size={12} /> Exit Focus
+                <Eye size={13} /> Exit Focus
               </button>
               <WindowControls />
             </>
           ) : (
             <>
+              {/* Secondary quick actions: cleanly hidden below 1024px (always accessible via Browser Menu & shortcuts) */}
               {onOpenCommandPalette && (
                 <button
+                  type="button"
                   onClick={onOpenCommandPalette}
+                  aria-label="Quick Commands"
                   title="Quick Commands & Unified Search (Cmd/Ctrl+K)"
-                  className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
+                  className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                 >
-                  <Command size={14} />
+                  <Command size={15} />
                 </button>
               )}
+
               {onToggleSplitView && (
                 <button
+                  type="button"
                   onClick={onToggleSplitView}
-                  title={splitTab ? 'Close Split View (Cmd/Ctrl+Shift+S)' : 'Split View — side by side (Cmd/Ctrl+Shift+S)'}
-                  className={`p-2 rounded-lg transition-all active:scale-90 ${
+                  aria-label={splitTab ? 'Close Split View' : 'Toggle Split View'}
+                  aria-pressed={Boolean(splitTab)}
+                  title={splitTab ? 'Close Split View (Cmd/Ctrl+Shift+S)' : 'Split View (Cmd/Ctrl+Shift+S)'}
+                  className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                     splitTab
                       ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -515,99 +383,157 @@ export default function Toolbar({
                   <Columns2 size={15} />
                 </button>
               )}
+
               {onToggleFocusMode && (
                 <button
+                  type="button"
                   onClick={onToggleFocusMode}
+                  aria-label="Enter Focus Mode"
                   title="Focus Mode (Cmd/Ctrl+Shift+F)"
-                  className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
+                  className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                 >
-                  <EyeOff size={14} />
+                  <EyeOff size={15} />
                 </button>
               )}
+
+              {/* Primary always-accessible browser controls */}
               <button
+                type="button"
                 onClick={() => handleTogglePanel('privacy')}
+                aria-label={`Privacy Shield (${privacyStats?.totalBlocked || 0} blocked)`}
+                aria-pressed={activeSidebarId === 'privacy'}
                 title={`Privacy Shield (${privacyStats?.totalBlocked || 0} blocked)`}
-                className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
+                className={`relative h-8 w-8 inline-flex items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                   activeSidebarId === 'privacy'
-                    ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                     : privacyStats?.enabled
-                    ? 'text-emerald-400 hover:bg-[var(--bg-hover)]'
+                    ? 'text-emerald-500 hover:bg-[var(--bg-hover)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 <Shield size={15} />
                 {(privacyStats?.totalBlocked || 0) > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center">
+                  <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-emerald-500 text-[9px] font-bold text-[#0B0D12] tabular-nums flex items-center justify-center">
                     {privacyStats.totalBlocked > 99 ? '99+' : privacyStats.totalBlocked}
                   </span>
                 )}
               </button>
-              {toolBtn(<HistoryIcon size={15} />, 'History', 'history', activeSidebarId === 'history')}
-              {toolBtn(<Bookmark size={15} />, 'Bookmarks', 'bookmarks', activeSidebarId === 'bookmarks')}
-              {toolBtn(<Puzzle size={15} />, 'Extensions', 'extensions', activeSidebarId === 'extensions')}
+
               <button
+                type="button"
                 onClick={() => handleTogglePanel('downloads')}
+                aria-label="Downloads"
+                aria-pressed={activeSidebarId === 'downloads'}
                 title="Downloads"
-                className={`relative p-2 rounded-lg transition-all duration-150 active:scale-90 app-no-drag ${
+                className={`relative h-8 w-8 inline-flex items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                   activeSidebarId === 'downloads'
-                    ? 'text-[var(--accent)] bg-[var(--bg-active)] font-semibold'
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 <Download size={15} />
                 {activeDownloadsCount > 0 && (
-                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--accent)]" />
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--accent)]" />
                 )}
               </button>
-              {toolBtn(<SlidersHorizontal size={15} />, 'Customize', 'customize', activeSidebarId === 'customize')}
-              {toolBtn(<Settings size={15} />, 'Settings', 'settings', activeSidebarId === 'settings')}
+
               <button
-                onClick={() => openDevTools(activeTabId)}
-                title="Toggle Developer Tools"
-                className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all active:scale-90"
+                type="button"
+                onClick={() => handleTogglePanel('extensions')}
+                aria-label="Extensions"
+                aria-pressed={activeSidebarId === 'extensions'}
+                title="Extensions"
+                className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                  activeSidebarId === 'extensions'
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
               >
-                <Terminal size={14} />
+                <Puzzle size={15} />
               </button>
 
-              <div className="w-px h-4 bg-[var(--border-color)] mx-1.5" />
+              <button
+                type="button"
+                onClick={() => handleTogglePanel('customize')}
+                aria-label="Customize Appearance"
+                aria-pressed={activeSidebarId === 'customize'}
+                title="Customize"
+                className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                  activeSidebarId === 'customize'
+                    ? 'text-[var(--accent)] bg-[var(--bg-active)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <SlidersHorizontal size={15} />
+              </button>
+
+              <div className="w-px h-4 bg-[var(--border-color)] mx-1" aria-hidden="true" />
 
               {isPrivate ? (
                 <span
-                  title="Private Window — No browsing history, cookies, or site data are saved"
-                  className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 select-none"
+                  title="Private Window — No history, cookies, or site data are saved"
+                  className="px-2 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold bg-[var(--bg-active)] text-[var(--accent)] border border-[var(--border-accent)] select-none"
                 >
-                  🕶️ Private
+                  Private
                 </span>
               ) : (
                 <button
+                  type="button"
                   onClick={handleOpenProfileMenu}
-                  title={`Profile: ${activeProfile?.name || 'Personal'} (Click to switch or open Private Window)`}
-                  className="w-7.5 h-7.5 rounded-full bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] border border-[var(--border-color)] flex items-center justify-center text-xs font-semibold text-[var(--text-primary)] transition-all active:scale-90 p-1"
+                  aria-label={`Profile: ${activeProfile?.name || 'Personal'}`}
+                  title={`Profile: ${activeProfile?.name || 'Personal'}`}
+                  className="w-7 h-7 rounded-full bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] border border-[var(--border-color)] flex items-center justify-center text-xs font-semibold text-[var(--text-primary)] transition-colors"
                 >
-                  {activeProfile?.avatar || '👤'}
+                  {activeProfile?.avatar || 'P'}
                 </button>
               )}
 
-              <WindowControls />
+              {/* Unified Native Browser Menu (⋯) — never occluded by WebContentsView */}
+              <button
+                type="button"
+                onClick={handleOpenBrowserMenu}
+                aria-label="Main Browser Menu"
+                title="Lumen Menu (History, Bookmarks, Settings, Tools)"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+              >
+                <MoreHorizontal size={16} />
+              </button>
+
+              {!showHorizontalTabBar && <WindowControls />}
             </>
           )}
         </div>
-      </div>
+      </nav>
 
-      {/* Inline Split View Control Strip (flows above WebContentsView so it is NEVER occluded) */}
+      {/* Real Visible Loading Progress Bar (pinned to bottom of Toolbar, ALWAYS above WebContentsView) */}
+      {activeTab?.isLoading && (
+        <div
+          role="progressbar"
+          aria-label="Page loading"
+          className="absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden pointer-events-none z-20"
+        >
+          <div className="h-full bg-[var(--accent)] animate-progress-bar" />
+        </div>
+      )}
+
+      {/* Split View Control Strip */}
       {splitTab && !isFocusMode && (
-        <div className="px-4 py-1 bg-[var(--bg-card)] border-t border-[var(--border-color)] flex items-center justify-between gap-3 text-[11px] app-no-drag">
+        <div className="px-3 py-1.5 bg-[var(--bg-card)] border-t border-[var(--border-color)] flex items-center justify-between gap-3 text-xs app-no-drag">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Columns2 size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
-            <span className="font-semibold text-[var(--text-primary)] truncate">
-              Left: {activeTab?.title}
+            <Columns2 size={13} aria-hidden="true" className="text-[var(--accent)] shrink-0" />
+            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-active)] text-[var(--accent)] text-[11px] font-medium shrink-0">
+              Active
             </span>
-            <span className="text-[var(--text-muted)]">|</span>
+            <span className="font-medium text-[var(--text-primary)] truncate">
+              {activeTab?.title}
+            </span>
+            <span className="text-[var(--text-muted)]" aria-hidden="true">|</span>
             <span className="text-[var(--text-secondary)] truncate">
-              Right: {splitTab.title}
+              {splitTab.title}
+              {splitTab.isLoading ? ' (Loading...)' : ''}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {[
               { label: '40/60', value: 0.4 },
               { label: '50/50', value: 0.5 },
@@ -615,42 +541,49 @@ export default function Toolbar({
             ].map((opt) => (
               <button
                 key={opt.label}
+                type="button"
                 onClick={() => void setSplitRatio(opt.value)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
+                aria-label={`Set split ratio ${opt.label}`}
+                className={`px-2 py-0.5 rounded-[var(--radius-sm)] text-[11px] font-mono tabular-nums transition-colors ${
                   Math.abs((splitRatio || 0.5) - opt.value) < 0.05
-                    ? 'bg-[var(--bg-active)] text-[var(--accent)] font-bold'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    ? 'bg-[var(--bg-active)] text-[var(--accent)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 {opt.label}
               </button>
             ))}
             <button
+              type="button"
               onClick={() => void swapSplitView()}
+              aria-label="Swap split panes"
               title="Swap left and right panes"
-              className="px-2 py-0.5 rounded text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] flex items-center gap-1"
+              className="px-2 py-0.5 rounded-[var(--radius-sm)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1"
             >
-              <ArrowLeftRight size={10} /> Swap
+              <ArrowLeftRight size={11} /> Swap
             </button>
             <button
+              type="button"
               onClick={() => void setSplitView(null)}
+              aria-label="Close Split View"
               title="Close Split View"
-              className="p-0.5 rounded text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/10"
+              className="p-1 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/10"
             >
-              <X size={12} />
+              <X size={13} />
             </button>
           </div>
         </div>
       )}
 
-      {/* Inline Find-in-Page Bar (flows above WebContentsView so it is NEVER occluded) */}
+      {/* Inline Find-in-Page Bar */}
       {showFindBar && (
-        <div className="px-4 py-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex items-center justify-end gap-2 app-no-drag">
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--bg-input)] border border-[var(--border-color)] focus-within:border-[var(--accent)]">
-            <Search size={12} className="text-[var(--text-muted)]" />
+        <div className="px-3 py-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex items-center justify-end gap-1.5 app-no-drag">
+          <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-[var(--radius-md)] bg-[var(--bg-input)] border border-[var(--border-color)] focus-within:border-[var(--accent)]">
+            <Search size={13} aria-hidden="true" className="text-[var(--text-muted)]" />
             <input
               ref={findInputRef}
               type="text"
+              aria-label="Find text in page"
               value={findQuery}
               placeholder="Find in page..."
               onChange={(e) => {
@@ -671,31 +604,37 @@ export default function Toolbar({
               className="w-48 bg-transparent text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
             />
             {findQuery && (
-              <span className="text-[10px] font-mono text-[var(--text-muted)] px-1">
+              <span className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)] px-1">
                 {findMatches.total > 0 ? `${findMatches.active}/${findMatches.total}` : '0/0'}
               </span>
             )}
           </div>
           <button
+            type="button"
             onClick={() => findQuery && window.lumen?.tabs?.findInPage?.(findQuery, { forward: false, findNext: true })}
+            aria-label="Previous match"
             title="Previous match"
-            className="p-1 rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="h-7 w-7 flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <ChevronUp size={14} />
           </button>
           <button
+            type="button"
             onClick={() => findQuery && window.lumen?.tabs?.findInPage?.(findQuery, { forward: true, findNext: true })}
+            aria-label="Next match"
             title="Next match"
-            className="p-1 rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="h-7 w-7 flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <ChevronDown size={14} />
           </button>
           <button
+            type="button"
             onClick={closeFindBar}
+            aria-label="Close Find bar"
             title="Close Find bar"
-            className="p-1 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="h-7 w-7 flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
-            <X size={13} />
+            <X size={14} />
           </button>
         </div>
       )}
@@ -703,26 +642,27 @@ export default function Toolbar({
       {/* Inline Omnibox Suggestions Drawer */}
       {showDropdown && suggestions.length > 0 && (
         <div
-          className="px-4 pb-2.5 pt-1 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex justify-center app-no-drag"
+          className="px-3 pb-2.5 pt-1 bg-[var(--bg-surface)] border-t border-[var(--border-color)] flex justify-center app-no-drag"
           onMouseDown={(e) => e.preventDefault()}
         >
-          <div className="w-full max-w-[600px] rounded-xl border border-[var(--border-color)] bg-[var(--bg-popover)] overflow-hidden shadow-sm">
-            {suggestions.slice(0, 5).map((s, i) => (
+          <div className="w-full max-w-[760px] rounded-[var(--radius-md)] border border-[var(--border-color)] bg-[var(--bg-popover)] overflow-hidden shadow-[var(--shadow-popover)]">
+            {suggestions.slice(0, 6).map((s, i) => (
               <button
                 key={`${s.type}-${s.value}-${i}`}
+                type="button"
                 onMouseDown={() => handleSelect(s.value)}
                 onMouseEnter={() => setActiveIndex(i)}
                 className={`w-full flex items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors ${
-                  i === activeIndex ? 'bg-[var(--bg-hover)]' : 'hover:bg-[var(--bg-hover)]'
+                  i === activeIndex ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[12px] font-medium text-[var(--text-primary)] truncate">{s.label}</div>
+                  <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">{s.label}</div>
                   {s.sublabel && s.sublabel !== s.label && (
-                    <div className="text-[10px] text-[var(--text-muted)] truncate">{s.sublabel}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate">{s.sublabel}</div>
                   )}
                 </div>
-                <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                <span className="text-[11px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
                   {s.type}
                 </span>
               </button>
@@ -730,6 +670,6 @@ export default function Toolbar({
           </div>
         </div>
       )}
-    </div>
+    </header>
   );
 }

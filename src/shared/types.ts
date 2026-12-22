@@ -307,7 +307,20 @@ export type ShortcutAction =
   | 'bookmark-active'
   | 'find-in-page'
   | 'open-downloads'
+  | 'open-history'
+  | 'open-bookmarks'
+  | 'open-extensions'
+  | 'open-snapshots'
+  | 'open-monitor'
+  | 'open-privacy'
+  | 'open-passwords'
+  | 'open-customize'
+  | 'open-settings'
+  | 'open-help'
+  | 'open-about'
   | 'open-quick-commands'
+  | 'toggle-sidebar'
+  | 'toggle-vertical-tabs'
   | 'toggle-focus-mode'
   | 'toggle-split-view'
   | 'toggle-reader-mode'
@@ -429,6 +442,7 @@ export interface LumenAPI {
     newWindow: () => Promise<void>;
     showTabContextMenu: (tabId: string) => Promise<void>;
     showProfileMenu: (profiles: ProfileMenuItem[]) => Promise<string | null>;
+    showBrowserMenu: () => Promise<void>;
     onStateUpdated: (callback: (state: WindowState) => void) => () => void;
     onShortcut: (callback: (action: ShortcutAction) => void) => () => void;
   };

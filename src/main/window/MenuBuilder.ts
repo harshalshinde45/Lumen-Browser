@@ -34,7 +34,16 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
           {
             label: app.name,
             submenu: [
-              { role: 'about' as const },
+              {
+                label: 'About Lumen Browser',
+                click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-about'),
+              },
+              { type: 'separator' as const },
+              {
+                label: 'Settings...',
+                accelerator: 'Cmd+,',
+                click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-settings'),
+              },
               { type: 'separator' as const },
               { role: 'services' as const },
               { type: 'separator' as const },
@@ -84,14 +93,6 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
           },
         },
         { type: 'separator' },
-        {
-          label: 'Bookmark Current Page',
-          accelerator: 'CmdOrCtrl+D',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            sendShortcut(win, 'bookmark-active');
-          },
-        },
         {
           label: 'Print...',
           accelerator: 'CmdOrCtrl+P',
@@ -153,7 +154,7 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
       ],
     },
     {
-      label: 'Navigation',
+      label: 'View',
       submenu: [
         {
           label: 'Focus Address Bar',
@@ -166,35 +167,7 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
           },
         },
         {
-          label: 'Quick Commands & Unified Search',
-          accelerator: 'CmdOrCtrl+K',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            if (!win) return;
-            win.webContents.focus();
-            sendShortcut(win, 'open-quick-commands');
-          },
-        },
-        {
-          label: 'Back',
-          accelerator: isMac ? 'Cmd+[' : 'Alt+Left',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            if (!win) return;
-            callbacks.getTabManager(win)?.goBack();
-          },
-        },
-        {
-          label: 'Forward',
-          accelerator: isMac ? 'Cmd+]' : 'Alt+Right',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            if (!win) return;
-            callbacks.getTabManager(win)?.goForward();
-          },
-        },
-        {
-          label: 'Reload',
+          label: 'Reload Page',
           accelerator: 'CmdOrCtrl+R',
           click: () => {
             const win = callbacks.getFocusedWindow();
@@ -211,31 +184,31 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
             callbacks.getTabManager(win)?.stop();
           },
         },
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        {
-          label: 'Next Tab',
-          accelerator: 'Ctrl+Tab',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            if (!win) return;
-            callbacks.getTabManager(win)?.switchRelativeTab(1);
-          },
-        },
-        {
-          label: 'Previous Tab',
-          accelerator: 'Ctrl+Shift+Tab',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            if (!win) return;
-            callbacks.getTabManager(win)?.switchRelativeTab(-1);
-          },
-        },
         { type: 'separator' },
-        ...tabJumpItems,
+        {
+          label: 'Toggle Sidebar',
+          accelerator: 'CmdOrCtrl+B',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'toggle-sidebar'),
+        },
+        {
+          label: 'Toggle Vertical Tabs',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'toggle-vertical-tabs'),
+        },
+        {
+          label: 'Toggle Focus Mode',
+          accelerator: 'CmdOrCtrl+Shift+F',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'toggle-focus-mode'),
+        },
+        {
+          label: 'Toggle Split View',
+          accelerator: 'CmdOrCtrl+Shift+S',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'toggle-split-view'),
+        },
+        {
+          label: 'Toggle Smart Reader',
+          accelerator: 'CmdOrCtrl+Shift+R',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'toggle-reader-mode'),
+        },
         { type: 'separator' },
         {
           label: 'Zoom In',
@@ -266,38 +239,129 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
         },
         { type: 'separator' },
         {
-          label: 'Toggle Focus Mode',
-          accelerator: 'CmdOrCtrl+Shift+F',
+          label: 'Next Tab',
+          accelerator: 'Ctrl+Tab',
           click: () => {
             const win = callbacks.getFocusedWindow();
-            sendShortcut(win, 'toggle-focus-mode');
+            if (!win) return;
+            callbacks.getTabManager(win)?.switchRelativeTab(1);
           },
         },
         {
-          label: 'Toggle Split View',
-          accelerator: 'CmdOrCtrl+Shift+S',
+          label: 'Previous Tab',
+          accelerator: 'Ctrl+Shift+Tab',
           click: () => {
             const win = callbacks.getFocusedWindow();
-            sendShortcut(win, 'toggle-split-view');
+            if (!win) return;
+            callbacks.getTabManager(win)?.switchRelativeTab(-1);
+          },
+        },
+        ...tabJumpItems,
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'History',
+      submenu: [
+        {
+          label: 'Back',
+          accelerator: isMac ? 'Cmd+[' : 'Alt+Left',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.goBack();
           },
         },
         {
-          label: 'Toggle Smart Reader',
-          accelerator: 'CmdOrCtrl+Shift+R',
+          label: 'Forward',
+          accelerator: isMac ? 'Cmd+]' : 'Alt+Right',
           click: () => {
             const win = callbacks.getFocusedWindow();
-            sendShortcut(win, 'toggle-reader-mode');
+            if (!win) return;
+            callbacks.getTabManager(win)?.goForward();
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'Show All History',
+          accelerator: isMac ? 'Cmd+Y' : 'Ctrl+H',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-history'),
+        },
+        {
+          label: 'Reopen Closed Tab',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            callbacks.getTabManager(win)?.restoreClosedTab();
+          },
+        },
+      ],
+    },
+    {
+      label: 'Bookmarks',
+      submenu: [
+        {
+          label: 'Bookmark Current Page',
+          accelerator: 'CmdOrCtrl+D',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'bookmark-active'),
+        },
+        {
+          label: 'Show All Bookmarks',
+          accelerator: isMac ? 'Alt+Cmd+B' : 'Ctrl+Shift+O',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-bookmarks'),
+        },
+      ],
+    },
+    {
+      label: 'Tools',
+      submenu: [
+        {
+          label: 'Quick Commands & Unified Search',
+          accelerator: 'CmdOrCtrl+K',
+          click: () => {
+            const win = callbacks.getFocusedWindow();
+            if (!win) return;
+            win.webContents.focus();
+            sendShortcut(win, 'open-quick-commands');
           },
         },
         { type: 'separator' },
         {
           label: 'Downloads',
           accelerator: isMac ? 'Alt+Cmd+L' : 'Ctrl+J',
-          click: () => {
-            const win = callbacks.getFocusedWindow();
-            sendShortcut(win, 'open-downloads');
-          },
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-downloads'),
         },
+        {
+          label: 'Extensions',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-extensions'),
+        },
+        {
+          label: 'Session Snapshots',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-snapshots'),
+        },
+        {
+          label: 'Resource Monitor',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-monitor'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Privacy & Security Dashboard',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-privacy'),
+        },
+        {
+          label: 'Password Vault',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-passwords'),
+        },
+        {
+          label: 'Customize Appearance',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-customize'),
+        },
+        {
+          label: 'Settings',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-settings'),
+        },
+        { type: 'separator' },
         {
           label: 'View Page Source',
           accelerator: isMac ? 'Alt+Cmd+U' : 'Ctrl+U',
@@ -316,16 +380,150 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
             callbacks.getTabManager(win)?.openDevTools();
           },
         },
-        { role: 'togglefullscreen' },
       ],
     },
     {
       label: 'Window',
       submenu: [{ role: 'minimize' }, { role: 'zoom' }],
     },
+    {
+      label: 'Help',
+      submenu: [
+        {
+          label: 'Keyboard Shortcuts & Help',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-help'),
+        },
+        {
+          label: 'About Lumen Browser',
+          click: () => sendShortcut(callbacks.getFocusedWindow(), 'open-about'),
+        },
+      ],
+    },
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+export function showNativeBrowserMenu(
+  win: BrowserWindow,
+  tabManager: TabManager,
+  actions: { createWindow: () => void; createPrivateWindow: () => void }
+): void {
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'New Tab',
+      accelerator: 'CmdOrCtrl+T',
+      click: () => {
+        tabManager.createTab();
+        sendShortcut(win, 'new-tab');
+      },
+    },
+    {
+      label: 'New Window',
+      accelerator: 'CmdOrCtrl+N',
+      click: () => actions.createWindow(),
+    },
+    {
+      label: 'New Private Window',
+      accelerator: 'CmdOrCtrl+Shift+N',
+      click: () => actions.createPrivateWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: 'Quick Commands...',
+      accelerator: 'CmdOrCtrl+K',
+      click: () => sendShortcut(win, 'open-quick-commands'),
+    },
+    {
+      label: 'Find in Page...',
+      accelerator: 'CmdOrCtrl+F',
+      click: () => sendShortcut(win, 'find-in-page'),
+    },
+    { type: 'separator' },
+    {
+      label: 'History',
+      click: () => sendShortcut(win, 'open-history'),
+    },
+    {
+      label: 'Bookmarks',
+      click: () => sendShortcut(win, 'open-bookmarks'),
+    },
+    {
+      label: 'Downloads',
+      click: () => sendShortcut(win, 'open-downloads'),
+    },
+    {
+      label: 'Extensions',
+      click: () => sendShortcut(win, 'open-extensions'),
+    },
+    { type: 'separator' },
+    {
+      label: 'Toggle Split View',
+      accelerator: 'CmdOrCtrl+Shift+S',
+      click: () => sendShortcut(win, 'toggle-split-view'),
+    },
+    {
+      label: 'Toggle Focus Mode',
+      accelerator: 'CmdOrCtrl+Shift+F',
+      click: () => sendShortcut(win, 'toggle-focus-mode'),
+    },
+    {
+      label: 'Toggle Vertical Tabs',
+      click: () => sendShortcut(win, 'toggle-vertical-tabs'),
+    },
+    {
+      label: 'Session Snapshots',
+      click: () => sendShortcut(win, 'open-snapshots'),
+    },
+    {
+      label: 'Resource Monitor',
+      click: () => sendShortcut(win, 'open-monitor'),
+    },
+    { type: 'separator' },
+    {
+      label: 'Privacy & Security Dashboard',
+      click: () => sendShortcut(win, 'open-privacy'),
+    },
+    {
+      label: 'Password Vault',
+      click: () => sendShortcut(win, 'open-passwords'),
+    },
+    {
+      label: 'Customize Appearance',
+      click: () => sendShortcut(win, 'open-customize'),
+    },
+    {
+      label: 'Settings',
+      click: () => sendShortcut(win, 'open-settings'),
+    },
+    { type: 'separator' },
+    {
+      label: 'Print...',
+      accelerator: 'CmdOrCtrl+P',
+      click: () => tabManager.print(),
+    },
+    {
+      label: 'Save Page as PDF...',
+      click: () => {
+        void tabManager.savePdf();
+      },
+    },
+    {
+      label: 'Developer Tools',
+      click: () => tabManager.openDevTools(),
+    },
+    { type: 'separator' },
+    {
+      label: 'Help & Shortcuts',
+      click: () => sendShortcut(win, 'open-help'),
+    },
+    {
+      label: 'About Lumen Browser',
+      click: () => sendShortcut(win, 'open-about'),
+    },
+  ]);
+
+  menu.popup({ window: win });
 }
 
 export function showNativeTabContextMenu(
@@ -463,7 +661,7 @@ export function showNativeProfileMenu(
       })),
       { type: 'separator' },
       {
-        label: '🕶️  New Private Window',
+        label: 'New Private Window',
         click: () => {
           resolved = true;
           onNewPrivateWindow?.();

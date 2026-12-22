@@ -40,14 +40,16 @@ function ErrorPage({ error, onRetry, onGoHome }) {
       </p>
       <div className="flex gap-3">
         <button
+          type="button"
           onClick={onRetry}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-[var(--text-inverse)] bg-[var(--accent)] hover:opacity-90 transition-all shadow-md active:scale-95"
+          className="flex items-center gap-2 px-4 py-2 rounded-[var(--radius-md)] text-[13px] font-medium text-[var(--text-on-accent)] bg-[var(--accent)] hover:brightness-110 transition-all shadow-[var(--shadow-sm)]"
         >
           <RefreshCw size={14} /> Reload
         </button>
         <button
+          type="button"
           onClick={onGoHome}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium text-[var(--text-secondary)] bg-[var(--bg-card)] border border-[var(--border-color)] hover:bg-[var(--bg-card-hover)] transition-all active:scale-95"
+          className="flex items-center gap-2 px-4 py-2 rounded-[var(--radius-md)] text-[13px] font-medium text-[var(--text-primary)] bg-[var(--bg-card)] border border-[var(--border-color)] hover:bg-[var(--bg-card-hover)] transition-all"
         >
           <Home size={14} /> New Tab
         </button>
@@ -100,16 +102,6 @@ export default function WebView({
       ref={hostRef}
       className="flex-1 flex flex-col relative overflow-hidden bg-[var(--bg-app)]"
       style={{ minHeight: 0 }}
-    >
-      {/* Top indeterminate progress bar while Chromium loads */}
-      {tab?.isLoading && (
-        <div className="absolute top-0 left-0 right-0 z-20 h-[3px] overflow-hidden pointer-events-none">
-          <div
-            className="h-full rounded-full animate-progress-bar"
-            style={{ backgroundColor: 'var(--accent)' }}
-          />
-        </div>
-      )}
-    </div>
+    />
   );
 }

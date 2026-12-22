@@ -71,10 +71,10 @@ export class WindowManager {
     const win = new BrowserWindow({
       width: Math.min(1480, workArea.width),
       height: Math.min(940, workArea.height),
-      minWidth: 900,
-      minHeight: 620,
+      minWidth: 740,
+      minHeight: 540,
       show: false,
-      backgroundColor: '#0F0F1A',
+      backgroundColor: '#0B0D12',
       title: isPrivate ? 'Lumen Browser — Private' : `Lumen Browser — ${ctx.profile.name}`,
       ...(isMac
         ? {

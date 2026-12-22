@@ -52,7 +52,7 @@ const OVERLAY_PANEL_IDS = new Set([
 ]);
 
 export default function BrowserWindow() {
-  const { settings, activeSidebarId, setActiveSidebarId } = useContext(BrowserContext);
+  const { settings, updateSettings, activeSidebarId, setActiveSidebarId } = useContext(BrowserContext);
   const {
     tabs,
     workspaceTabs,
@@ -71,6 +71,17 @@ export default function BrowserWindow() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [organizeModalOpen, setOrganizeModalOpen] = useState(false);
   const [readerArticle, setReaderArticle] = useState(null);
+  const [platform, setPlatform] = useState('darwin');
+
+  useEffect(() => {
+    if (!window.lumen?.window?.getState) return;
+    window.lumen.window
+      .getState()
+      .then((s) => {
+        if (s?.platform) setPlatform(s.platform);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleGoHome = useCallback(() => {
     setReaderArticle(null);
@@ -113,21 +124,77 @@ export default function BrowserWindow() {
     setReaderArticle(null);
   }, [activeTabId, activeTab?.url]);
 
-  // Subscribe to Phase 8 global shortcuts from Electron MenuBuilder
+  // Subscribe to all Application Menu & Native Browser Menu actions
   useEffect(() => {
     if (!window.lumen?.window?.onShortcut) return;
     return window.lumen.window.onShortcut((action) => {
-      if (action === 'open-quick-commands') {
-        setCommandPaletteOpen((open) => !open);
-      } else if (action === 'toggle-focus-mode') {
-        setIsFocusMode((prev) => !prev);
-      } else if (action === 'toggle-split-view') {
-        void handleToggleSplitView();
-      } else if (action === 'toggle-reader-mode') {
-        void handleToggleReaderMode();
+      switch (action) {
+        case 'open-quick-commands':
+          setCommandPaletteOpen((open) => !open);
+          break;
+        case 'toggle-focus-mode':
+          setIsFocusMode((prev) => !prev);
+          break;
+        case 'toggle-split-view':
+          void handleToggleSplitView();
+          break;
+        case 'toggle-reader-mode':
+          void handleToggleReaderMode();
+          break;
+        case 'toggle-sidebar':
+          updateSettings({ isSidebarCollapsed: !settings.isSidebarCollapsed });
+          break;
+        case 'toggle-vertical-tabs':
+          updateSettings({ verticalTabs: !settings.verticalTabs });
+          break;
+        case 'open-downloads':
+          setActiveSidebarId('downloads');
+          break;
+        case 'open-history':
+          setActiveSidebarId('history');
+          break;
+        case 'open-bookmarks':
+          setActiveSidebarId('bookmarks');
+          break;
+        case 'open-extensions':
+          setActiveSidebarId('extensions');
+          break;
+        case 'open-snapshots':
+          setActiveSidebarId('snapshots');
+          break;
+        case 'open-monitor':
+          setActiveSidebarId('monitor');
+          break;
+        case 'open-privacy':
+          setActiveSidebarId('privacy');
+          break;
+        case 'open-passwords':
+          setActiveSidebarId('passwords');
+          break;
+        case 'open-customize':
+          setActiveSidebarId('customize');
+          break;
+        case 'open-settings':
+          setActiveSidebarId('settings');
+          break;
+        case 'open-help':
+          setActiveSidebarId('help');
+          break;
+        case 'open-about':
+          setActiveSidebarId('about');
+          break;
+        default:
+          break;
       }
     });
-  }, [handleToggleSplitView, handleToggleReaderMode]);
+  }, [
+    handleToggleSplitView,
+    handleToggleReaderMode,
+    updateSettings,
+    settings.isSidebarCollapsed,
+    settings.verticalTabs,
+    setActiveSidebarId,
+  ]);
 
   // Also support Escape to exit Focus Mode or Reader Mode when chrome is focused
   useEffect(() => {
@@ -193,12 +260,12 @@ export default function BrowserWindow() {
     >
       {/* Left Sidebar (hidden in Focus Mode) */}
       {!isFocusMode && (
-        <Sidebar onOpenOrganizeModal={() => setOrganizeModalOpen(true)} />
+        <Sidebar onOpenOrganizeModal={() => setOrganizeModalOpen(true)} platform={platform} />
       )}
 
       {/* Center Column: Top Toolbar + Main Content Area */}
       <div className="flex-1 flex flex-col relative z-10 overflow-hidden min-w-0">
-        {/* Toolbar & Tab Strip (also handles omnibox suggestion strip cleanly above WebContentsView) */}
+        {/* Dedicated Tab Bar + Navigation Toolbar */}
         <Toolbar
           isFocusMode={isFocusMode}
           onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
@@ -206,6 +273,7 @@ export default function BrowserWindow() {
           onToggleReaderMode={() => void handleToggleReaderMode()}
           isReaderOpen={Boolean(readerArticle)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          platform={platform}
         />
 
         {/* Main Viewport Slot */}
