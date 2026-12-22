@@ -1,6 +1,15 @@
-import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { readFileSync, writeFileSync } from 'fs';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
-import type { AppInfo, WindowState } from '@shared/types';
+import type {
+  AppInfo,
+  HistoryDateFilter,
+  HydratedBrowserData,
+  NoteItem,
+  ShortcutItem,
+  TaskItem,
+  WindowState,
+} from '@shared/types';
 import type { ManagedWindow, WindowManager } from '../window/WindowManager';
 import { showNativeProfileMenu, showNativeTabContextMenu } from '../window/MenuBuilder';
 import {
@@ -28,6 +37,9 @@ function resolveManagedWindow(
   assertTrustedSender(event, managed.window.webContents.id);
   return managed;
 }
+
+const VALID_DATE_FILTERS = new Set<HistoryDateFilter>(['all', 'today', 'week', 'month']);
+const VALID_CLEAR_RANGES = new Set(['all', 'hour', 'day', 'week']);
 
 export function registerIpcHandlers(windowManager: WindowManager): void {
   // ── Tabs IPC ──────────────────────────────────────────────────────────
@@ -172,6 +184,215 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   ipcMain.handle(IPC_CHANNELS.TABS.OPEN_DEVTOOLS, (event, tabId: unknown) => {
     const { tabManager } = resolveManagedWindow(event, windowManager);
     tabManager.openDevTools(validateOptionalString(tabId, 'tabId', 128));
+  });
+
+  // ── SQLite Data & Persistence IPC ─────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.DATA.HYDRATE, (event): HydratedBrowserData => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    const ws = repository.listWorkspaces();
+    return {
+      preferences: repository.getAllPreferences(),
+      workspaces: ws.workspaces,
+      activeWorkspaceId: ws.activeWorkspaceId,
+      bookmarks: repository.listBookmarks(),
+      folders: repository.listFolders(),
+      history: repository.listHistory({ limit: 500 }),
+      searchHistory: repository.listSearchHistory(50),
+      shortcuts: repository.listShortcuts(),
+      tasks: repository.listTasks(),
+      notes: repository.listNotes(),
+    };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.HISTORY_LIST, (event, options: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    const opts = (options && typeof options === 'object' ? options : {}) as Record<string, unknown>;
+    const query = validateOptionalString(opts.query, 'query', 512);
+    const dateFilter =
+      typeof opts.dateFilter === 'string' && VALID_DATE_FILTERS.has(opts.dateFilter as HistoryDateFilter)
+        ? (opts.dateFilter as HistoryDateFilter)
+        : 'all';
+    const limit = typeof opts.limit === 'number' && Number.isInteger(opts.limit) ? opts.limit : 500;
+    return repository.listHistory({ query, dateFilter, limit });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.HISTORY_REMOVE, (event, id: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.removeHistoryEntry(validateNonEmptyString(id, 'history.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.HISTORY_CLEAR, (event, range: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    const safeRange =
+      typeof range === 'string' && VALID_CLEAR_RANGES.has(range)
+        ? (range as 'all' | 'hour' | 'day' | 'week')
+        : 'all';
+    repository.clearHistory(safeRange);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.SEARCH_HISTORY_LIST, (event, limit: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    const safeLimit = typeof limit === 'number' && Number.isInteger(limit) ? Math.min(limit, 200) : 50;
+    return repository.listSearchHistory(safeLimit);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_LIST, (event, options: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    const opts = (options && typeof options === 'object' ? options : {}) as Record<string, unknown>;
+    return repository.listBookmarks({
+      query: validateOptionalString(opts.query, 'query', 512),
+      folder: validateOptionalString(opts.folder, 'folder', 128),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_ADD, (event, input: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!input || typeof input !== 'object') throw new Error('Invalid bookmark payload');
+    const raw = input as Record<string, unknown>;
+    return repository.addBookmark({
+      url: validateNonEmptyString(raw.url, 'bookmark.url', 4096),
+      title: validateNonEmptyString(raw.title, 'bookmark.title', 512),
+      folder: validateOptionalString(raw.folder, 'bookmark.folder', 128),
+      favicon: validateOptionalString(raw.favicon, 'bookmark.favicon', 2048),
+      isPinned: raw.isPinned === undefined ? false : validateBoolean(raw.isPinned, 'bookmark.isPinned'),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_UPDATE, (event, id: unknown, updates: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!updates || typeof updates !== 'object') throw new Error('Invalid bookmark updates');
+    const raw = updates as Record<string, unknown>;
+    return repository.updateBookmark(validateNonEmptyString(id, 'bookmark.id', 128), {
+      title: validateOptionalString(raw.title, 'bookmark.title', 512),
+      url: validateOptionalString(raw.url, 'bookmark.url', 4096),
+      folder: validateOptionalString(raw.folder, 'bookmark.folder', 128),
+      isPinned: raw.isPinned === undefined ? undefined : validateBoolean(raw.isPinned, 'bookmark.isPinned'),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_TOGGLE_PIN, (event, id: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.toggleBookmarkPin(validateNonEmptyString(id, 'bookmark.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_REMOVE, (event, id: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.removeBookmark(validateNonEmptyString(id, 'bookmark.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_EXPORT, async (event) => {
+    const { window, repository } = resolveManagedWindow(event, windowManager);
+    const result = await dialog.showSaveDialog(window, {
+      title: 'Export Lumen Bookmarks',
+      defaultPath: 'lumen-bookmarks.html',
+      filters: [
+        { name: 'HTML Bookmarks (Chrome/Firefox/Safari)', extensions: ['html'] },
+        { name: 'JSON Bookmarks', extensions: ['json'] },
+      ],
+    });
+    if (result.canceled || !result.filePath) {
+      return { exported: false };
+    }
+    const all = repository.listBookmarks();
+    const content = result.filePath.endsWith('.json')
+      ? JSON.stringify({ exportedAt: new Date().toISOString(), bookmarks: all }, null, 2)
+      : repository.exportBookmarksHtml();
+    writeFileSync(result.filePath, content, 'utf-8');
+    return { exported: true, filePath: result.filePath, count: all.length };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_IMPORT, async (event) => {
+    const { window, repository } = resolveManagedWindow(event, windowManager);
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Import Bookmarks',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Bookmark Files', extensions: ['html', 'htm', 'json'] },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { imported: 0, skipped: 0, canceled: true };
+    }
+    const content = readFileSync(result.filePaths[0], 'utf-8');
+    return repository.importBookmarksContent(content);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.FOLDERS_CREATE, (event, name: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    return repository.createFolder(validateNonEmptyString(name, 'folder.name', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.FOLDERS_DELETE, (event, name: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    return repository.deleteFolder(validateNonEmptyString(name, 'folder.name', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_ADD, (event, label: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    return repository.addWorkspace(validateNonEmptyString(label, 'workspace.label', 64));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_RENAME, (event, id: unknown, label: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.renameWorkspace(
+      validateNonEmptyString(id, 'workspace.id', 128),
+      validateNonEmptyString(label, 'workspace.label', 64)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_DELETE, (event, id: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.deleteWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_SWITCH, (event, id: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.setActiveWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.PREFS_UPDATE, (event, updates: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      throw new Error('Invalid preferences payload');
+    }
+    return repository.setPreferencesBulk(updates as Record<string, unknown>);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.PREFS_RESET, (event) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    repository.resetPreferences();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.SHORTCUTS_SAVE, (event, items: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!Array.isArray(items) || items.length > 200) throw new Error('Invalid shortcuts list');
+    return repository.saveShortcuts(items as ShortcutItem[]);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.TASKS_SAVE, (event, items: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid tasks list');
+    return repository.saveTasks(items as TaskItem[]);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.NOTES_SAVE, (event, items: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid notes list');
+    return repository.saveNotes(items as NoteItem[]);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DATA.CLEAR_BROWSING_DATA, (event, options: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    const opts = (options && typeof options === 'object' ? options : {}) as Record<string, unknown>;
+    repository.clearBrowsingData({
+      history: opts.history === undefined ? true : validateBoolean(opts.history, 'history'),
+      searchHistory: opts.searchHistory === undefined ? true : validateBoolean(opts.searchHistory, 'searchHistory'),
+      bookmarks: opts.bookmarks === undefined ? false : validateBoolean(opts.bookmarks, 'bookmarks'),
+      range:
+        typeof opts.range === 'string' && VALID_CLEAR_RANGES.has(opts.range)
+          ? (opts.range as 'all' | 'hour' | 'day' | 'week')
+          : 'all',
+    });
   });
 
   // ── Window IPC ────────────────────────────────────────────────────────

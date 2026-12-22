@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import { SEARCH_ENGINES as SHARED_SEARCH_ENGINES, DEFAULT_SEARCH_ENGINE_URL, INTERNAL_NEWTAB_URL } from '@shared/url';
 import { profilesData } from '../data/mockData';
 import { themes } from '../data/themes';
@@ -8,13 +8,13 @@ export const SEARCH_ENGINES = SHARED_SEARCH_ENGINES;
 
 const DEFAULT_SETTINGS = {
   theme: 'obsidian-glass',
-  themeMode: 'dark', // 'dark' | 'light' | 'system'
+  themeMode: 'dark',
   darkMode: true,
   accentColor: '#7C5CFF',
   blurAmount: 20,
   transparency: 0.04,
   borderRadius: 16,
-  layoutDensity: 'comfortable', // 'comfortable' | 'compact'
+  layoutDensity: 'comfortable',
   sidebarWidth: 240,
   isSidebarCollapsed: false,
   homepage: INTERNAL_NEWTAB_URL,
@@ -37,24 +37,6 @@ const DEFAULT_WORKSPACES = [
   { id: 'w-social', label: 'Social', icon: 'Users', color: '#06B6D4' },
 ];
 
-const loadState = (key, defaultData) => {
-  try {
-    const item = window.localStorage.getItem(key);
-    return item ? JSON.parse(item) : defaultData;
-  } catch {
-    return defaultData;
-  }
-};
-
-const saveState = (key, value) => {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch (err) {
-    console.warn(`[BrowserContext] Failed to persist ${key}:`, err);
-  }
-};
-
-// Map theme variables from themes.js cleanly onto Lumen's active CSS tokens
 const THEME_TOKEN_MAP = {
   '--bg-primary': '--bg-app',
   '--bg-secondary': '--bg-surface',
@@ -71,25 +53,54 @@ const THEME_TOKEN_MAP = {
 };
 
 export function BrowserProvider({ children }) {
+  const isElectronData = typeof window !== 'undefined' && Boolean(window.lumen?.data);
+  const hydratedRef = useRef(false);
+
   const [activeSidebarId, setActiveSidebarId] = useState('home');
-  const [settings, setSettings] = useState(() => ({
-    ...DEFAULT_SETTINGS,
-    ...loadState('lumen_settings', DEFAULT_SETTINGS),
-  }));
-  const [workspaces, setWorkspaces] = useState(() => loadState('lumen_workspaces', DEFAULT_WORKSPACES));
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => loadState('lumen_activeWorkspace', 'w-study'));
-  const [profiles, setProfiles] = useState(() => loadState('lumen_profiles', profilesData));
-  const [downloads, setDownloads] = useState(() => loadState('lumen_downloads', []));
-  const [history, setHistory] = useState(() => loadState('lumen_history', []));
-  const [bookmarks, setBookmarks] = useState(() => loadState('lumen_bookmarks', []));
-  const [tasks, setTasks] = useState(() => loadState('lumen_tasks', []));
-  const [notes, setNotes] = useState(() => loadState('lumen_notes', []));
-  const [shortcuts, setShortcuts] = useState(() => loadState('lumen_shortcuts', []));
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [workspaces, setWorkspaces] = useState(DEFAULT_WORKSPACES);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState('w-study');
+  const [profiles, setProfiles] = useState(profilesData);
+  const [downloads, setDownloads] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [searchHistory, setSearchHistory] = useState([]);
+  const [bookmarks, setBookmarks] = useState([]);
+  const [bookmarkFolders, setBookmarkFolders] = useState(['General', 'Pinned']);
+  const [tasks, setTasks] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [shortcuts, setShortcuts] = useState([]);
 
   const activeProfile = profiles.find((p) => p.isActive) || profiles[0];
   const currentTheme = themes.find((t) => t.id === settings.theme) || themes[0];
 
-  // Apply theme mode, preset palette variables, and custom overrides
+  // Hydrate all browser data from SQLite on startup
+  const refreshFromDb = useCallback(async () => {
+    if (!isElectronData) return;
+    try {
+      const data = await window.lumen.data.hydrate();
+      setSettings({ ...DEFAULT_SETTINGS, ...(data.preferences || {}) });
+      if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
+        setWorkspaces(data.workspaces);
+        setActiveWorkspaceId(data.activeWorkspaceId || data.workspaces[0].id);
+      }
+      setBookmarks(data.bookmarks || []);
+      setBookmarkFolders(data.folders || ['General', 'Pinned']);
+      setHistory(data.history || []);
+      setSearchHistory(data.searchHistory || []);
+      setShortcuts(data.shortcuts || []);
+      setTasks(data.tasks || []);
+      setNotes(data.notes || []);
+      hydratedRef.current = true;
+    } catch (err) {
+      console.error('[BrowserContext] SQLite hydration failed:', err);
+    }
+  }, [isElectronData]);
+
+  useEffect(() => {
+    void refreshFromDb();
+  }, [refreshFromDb]);
+
+  // Apply theme CSS tokens dynamically
   useEffect(() => {
     const applyTheme = () => {
       const mode = settings.themeMode || (settings.darkMode ? 'dark' : 'light');
@@ -100,10 +111,8 @@ export function BrowserProvider({ children }) {
       const root = document.documentElement;
       root.setAttribute('data-theme', resolved);
 
-      // Clear any previous preset inline overrides first so light/dark base tokens work cleanly
       Object.values(THEME_TOKEN_MAP).forEach((cssVar) => root.style.removeProperty(cssVar));
 
-      // Apply active preset theme tokens when preset polarity matches resolved mode
       const preset = themes.find((t) => t.id === settings.theme);
       if (preset && ((resolved === 'dark' && preset.isDark) || (resolved === 'light' && !preset.isDark))) {
         Object.entries(THEME_TOKEN_MAP).forEach(([srcKey, destVar]) => {
@@ -130,43 +139,39 @@ export function BrowserProvider({ children }) {
     };
 
     applyTheme();
-
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = () => {
       if (settings.themeMode === 'system') applyTheme();
     };
-
     mediaQuery.addEventListener?.('change', handleChange);
     return () => mediaQuery.removeEventListener?.('change', handleChange);
   }, [settings]);
 
-  // Persistence hooks (Phase 3 will migrate history/bookmarks/settings to SQLite)
-  useEffect(() => { saveState('lumen_settings', settings); }, [settings]);
-  useEffect(() => { saveState('lumen_workspaces', workspaces); }, [workspaces]);
-  useEffect(() => { saveState('lumen_activeWorkspace', activeWorkspaceId); }, [activeWorkspaceId]);
-  useEffect(() => { saveState('lumen_profiles', profiles); }, [profiles]);
-  useEffect(() => { saveState('lumen_downloads', downloads); }, [downloads]);
-  useEffect(() => { saveState('lumen_history', history); }, [history]);
-  useEffect(() => { saveState('lumen_bookmarks', bookmarks); }, [bookmarks]);
-  useEffect(() => { saveState('lumen_tasks', tasks); }, [tasks]);
-  useEffect(() => { saveState('lumen_notes', notes); }, [notes]);
-  useEffect(() => { saveState('lumen_shortcuts', shortcuts); }, [shortcuts]);
-
-  const updateSettings = useCallback((updates) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...updates };
-      if (updates.themeMode) {
-        next.darkMode = updates.themeMode === 'dark';
-      } else if (updates.darkMode !== undefined) {
-        next.themeMode = updates.darkMode ? 'dark' : 'light';
-      }
-      return next;
-    });
-  }, []);
+  // Preferences
+  const updateSettings = useCallback(
+    (updates) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...updates };
+        if (updates.themeMode) {
+          next.darkMode = updates.themeMode === 'dark';
+        } else if (updates.darkMode !== undefined) {
+          next.themeMode = updates.darkMode ? 'dark' : 'light';
+        }
+        if (isElectronData) {
+          void window.lumen.data.updatePreferences(next);
+        }
+        return next;
+      });
+    },
+    [isElectronData]
+  );
 
   const resetSettings = useCallback(() => {
     setSettings(DEFAULT_SETTINGS);
-  }, []);
+    if (isElectronData) {
+      void window.lumen.data.resetPreferences();
+    }
+  }, [isElectronData]);
 
   const setTheme = useCallback(
     (themeId) => {
@@ -184,17 +189,34 @@ export function BrowserProvider({ children }) {
   );
 
   // Workspaces
-  const addWorkspace = useCallback((label) => {
-    const id = `w-${Date.now()}`;
-    setWorkspaces((prev) => [...prev, { id, label, icon: 'Folder', color: '#8B5CF6' }]);
-    setActiveWorkspaceId(id);
-  }, []);
-  const renameWorkspace = useCallback((id, label) => {
-    setWorkspaces((prev) => prev.map((w) => (w.id === id ? { ...w, label } : w)));
-  }, []);
+  const addWorkspace = useCallback(
+    async (label) => {
+      if (isElectronData) {
+        const created = await window.lumen.data.addWorkspace(label);
+        setWorkspaces((prev) => [...prev, created]);
+        setActiveWorkspaceId(created.id);
+        return;
+      }
+      const id = `w-${Date.now()}`;
+      setWorkspaces((prev) => [...prev, { id, label, icon: 'Folder', color: '#8B5CF6' }]);
+      setActiveWorkspaceId(id);
+    },
+    [isElectronData]
+  );
+
+  const renameWorkspace = useCallback(
+    async (id, label) => {
+      setWorkspaces((prev) => prev.map((w) => (w.id === id ? { ...w, label } : w)));
+      if (isElectronData) await window.lumen.data.renameWorkspace(id, label);
+    },
+    [isElectronData]
+  );
+
   const deleteWorkspace = useCallback(
-    (id) => {
+    async (id) => {
+      if (isElectronData) await window.lumen.data.deleteWorkspace(id);
       setWorkspaces((prev) => {
+        if (prev.length <= 1) return prev;
         const filtered = prev.filter((w) => w.id !== id);
         if (activeWorkspaceId === id && filtered.length > 0) {
           setActiveWorkspaceId(filtered[0].id);
@@ -202,99 +224,230 @@ export function BrowserProvider({ children }) {
         return filtered;
       });
     },
-    [activeWorkspaceId]
+    [isElectronData, activeWorkspaceId]
   );
+
   const switchWorkspace = useCallback(
-    (id) => {
-      if (workspaces.some((w) => w.id === id)) setActiveWorkspaceId(id);
+    async (id) => {
+      if (!workspaces.some((w) => w.id === id)) return;
+      setActiveWorkspaceId(id);
+      if (isElectronData) await window.lumen.data.switchWorkspace(id);
     },
-    [workspaces]
+    [isElectronData, workspaces]
   );
 
-  // Bookmarks (with URL deduplication)
-  const addBookmark = useCallback((bookmark) => {
-    setBookmarks((prev) => {
-      if (prev.some((bm) => bm.url === bookmark.url)) return prev;
-      return [{ id: `bm-${Date.now()}`, isPinned: false, ...bookmark }, ...prev];
-    });
-  }, []);
-  const updateBookmark = useCallback((id, updates) => {
-    setBookmarks((prev) => prev.map((bm) => (bm.id === id ? { ...bm, ...updates } : bm)));
-  }, []);
-  const removeBookmark = useCallback((id) => setBookmarks((prev) => prev.filter((bm) => bm.id !== id)), []);
-  const toggleBookmarkPin = useCallback((id) => {
-    setBookmarks((prev) => prev.map((bm) => (bm.id === id ? { ...bm, isPinned: !bm.isPinned } : bm)));
-  }, []);
-
-  // History (recorded strictly once from Main Process did-navigate)
-  const addHistoryEntry = useCallback((entry) => {
-    if (!entry?.url || entry.url.startsWith('lumen://')) return;
-    setHistory((prev) => {
-      // Avoid duplicate consecutive entries within 2 seconds for identical URL
-      const latest = prev[0];
-      if (
-        latest &&
-        latest.url === entry.url &&
-        Math.abs(Date.now() - new Date(latest.visitedAt).getTime()) < 2000
-      ) {
-        return prev;
+  // Bookmarks & Folders
+  const addBookmark = useCallback(
+    async (bookmark) => {
+      if (isElectronData) {
+        await window.lumen.data.addBookmark(bookmark);
+        const [all, folders] = await Promise.all([
+          window.lumen.data.listBookmarks(),
+          window.lumen.data.hydrate().then((d) => d.folders),
+        ]);
+        setBookmarks(all);
+        setBookmarkFolders(folders);
+        return;
       }
-      return [
-        {
-          id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          visitedAt: entry.visitedAt || new Date().toISOString(),
-          title: entry.title || entry.url,
-          url: entry.url,
-        },
-        ...prev,
-      ].slice(0, 500);
-    });
-  }, []);
-  const removeHistoryEntry = useCallback((id) => setHistory((prev) => prev.filter((h) => h.id !== id)), []);
-  const clearHistory = useCallback(() => setHistory([]), []);
+      setBookmarks((prev) => {
+        if (prev.some((bm) => bm.url === bookmark.url)) return prev;
+        return [{ id: `bm-${Date.now()}`, isPinned: false, folder: 'General', ...bookmark }, ...prev];
+      });
+    },
+    [isElectronData]
+  );
 
-  // Downloads (real Electron download integration lands in Phase 5)
+  const updateBookmark = useCallback(
+    async (id, updates) => {
+      if (isElectronData) {
+        await window.lumen.data.updateBookmark(id, updates);
+        setBookmarks(await window.lumen.data.listBookmarks());
+        return;
+      }
+      setBookmarks((prev) => prev.map((bm) => (bm.id === id ? { ...bm, ...updates } : bm)));
+    },
+    [isElectronData]
+  );
+
+  const removeBookmark = useCallback(
+    async (id) => {
+      setBookmarks((prev) => prev.filter((bm) => bm.id !== id));
+      if (isElectronData) await window.lumen.data.removeBookmark(id);
+    },
+    [isElectronData]
+  );
+
+  const toggleBookmarkPin = useCallback(
+    async (id) => {
+      setBookmarks((prev) => prev.map((bm) => (bm.id === id ? { ...bm, isPinned: !bm.isPinned } : bm)));
+      if (isElectronData) await window.lumen.data.toggleBookmarkPin(id);
+    },
+    [isElectronData]
+  );
+
+  const createBookmarkFolder = useCallback(
+    async (name) => {
+      if (!isElectronData) return;
+      const folders = await window.lumen.data.createFolder(name);
+      setBookmarkFolders(folders);
+    },
+    [isElectronData]
+  );
+
+  const deleteBookmarkFolder = useCallback(
+    async (name) => {
+      if (!isElectronData) return;
+      const folders = await window.lumen.data.deleteFolder(name);
+      setBookmarkFolders(folders);
+      setBookmarks(await window.lumen.data.listBookmarks());
+    },
+    [isElectronData]
+  );
+
+  const exportBookmarks = useCallback(async () => {
+    if (!isElectronData) return { exported: false };
+    return window.lumen.data.exportBookmarks();
+  }, [isElectronData]);
+
+  const importBookmarks = useCallback(async () => {
+    if (!isElectronData) return { imported: 0, skipped: 0, canceled: true };
+    const result = await window.lumen.data.importBookmarks();
+    if (result.imported > 0) {
+      await refreshFromDb();
+    }
+    return result;
+  }, [isElectronData, refreshFromDb]);
+
+  // History (recorded by Main Process SQLite on did-navigate; renderer refreshes from SQLite)
+  const addHistoryEntry = useCallback(async () => {
+    if (!isElectronData) return;
+    const [latestHistory, latestSearches] = await Promise.all([
+      window.lumen.data.listHistory({ limit: 500 }),
+      window.lumen.data.listSearchHistory(50),
+    ]);
+    setHistory(latestHistory);
+    setSearchHistory(latestSearches);
+  }, [isElectronData]);
+
+  const queryHistory = useCallback(
+    async (options) => {
+      if (!isElectronData) return history;
+      return window.lumen.data.listHistory(options);
+    },
+    [isElectronData, history]
+  );
+
+  const removeHistoryEntry = useCallback(
+    async (id) => {
+      setHistory((prev) => prev.filter((h) => h.id !== id));
+      if (isElectronData) await window.lumen.data.removeHistory(id);
+    },
+    [isElectronData]
+  );
+
+  const clearHistory = useCallback(
+    async (range = 'all') => {
+      if (isElectronData) {
+        await window.lumen.data.clearHistory(range);
+        setHistory(await window.lumen.data.listHistory({ limit: 500 }));
+      } else {
+        setHistory([]);
+      }
+    },
+    [isElectronData]
+  );
+
+  // Downloads & Profiles
   const removeDownload = useCallback((id) => setDownloads((prev) => prev.filter((dl) => dl.id !== id)), []);
-
-  // Profiles (real Electron session isolation lands in Phase 4)
   const changeProfile = useCallback((profileId) => {
     setProfiles((prev) => prev.map((p) => ({ ...p, isActive: p.id === profileId })));
   }, []);
 
-  // Tasks
+  // Tasks (persisted to SQLite)
+  const syncTasks = useCallback(
+    (updater) => {
+      setTasks((prev) => {
+        const next = updater(prev);
+        if (isElectronData) void window.lumen.data.saveTasks(next);
+        return next;
+      });
+    },
+    [isElectronData]
+  );
   const addTask = useCallback((text, category = 'General', priority = 'medium') => {
-    setTasks((prev) => [...prev, { id: `task-${Date.now()}`, text, completed: false, category, priority }]);
-  }, []);
-  const toggleTask = useCallback((id) => setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))), []);
-  const editTask = useCallback((id, text) => setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, text } : t))), []);
-  const removeTask = useCallback((id) => setTasks((prev) => prev.filter((t) => t.id !== id)), []);
+    syncTasks((prev) => [...prev, { id: `task-${Date.now()}`, text, completed: false, category, priority }]);
+  }, [syncTasks]);
+  const toggleTask = useCallback((id) => {
+    syncTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)));
+  }, [syncTasks]);
+  const editTask = useCallback((id, text) => {
+    syncTasks((prev) => prev.map((t) => (t.id === id ? { ...t, text } : t)));
+  }, [syncTasks]);
+  const removeTask = useCallback((id) => {
+    syncTasks((prev) => prev.filter((t) => t.id !== id));
+  }, [syncTasks]);
 
-  // Notes
+  // Notes (persisted to SQLite)
+  const syncNotes = useCallback(
+    (updater) => {
+      setNotes((prev) => {
+        const next = updater(prev);
+        if (isElectronData) void window.lumen.data.saveNotes(next);
+        return next;
+      });
+    },
+    [isElectronData]
+  );
   const addNote = useCallback((title, content, category = 'General') => {
-    setNotes((prev) => [{ id: `note-${Date.now()}`, title, content, category, updatedAt: new Date().toISOString() }, ...prev]);
-  }, []);
+    syncNotes((prev) => [{ id: `note-${Date.now()}`, title, content, category, updatedAt: new Date().toISOString() }, ...prev]);
+  }, [syncNotes]);
   const updateNote = useCallback((id, updates) => {
-    setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, ...updates, updatedAt: new Date().toISOString() } : n)));
-  }, []);
-  const removeNote = useCallback((id) => setNotes((prev) => prev.filter((n) => n.id !== id)), []);
+    syncNotes((prev) => prev.map((n) => (n.id === id ? { ...n, ...updates, updatedAt: new Date().toISOString() } : n)));
+  }, [syncNotes]);
+  const removeNote = useCallback((id) => {
+    syncNotes((prev) => prev.filter((n) => n.id !== id));
+  }, [syncNotes]);
 
-  // Shortcuts
+  // Shortcuts (persisted to SQLite)
+  const syncShortcuts = useCallback(
+    (updater) => {
+      setShortcuts((prev) => {
+        const next = updater(prev);
+        if (isElectronData) void window.lumen.data.saveShortcuts(next);
+        return next;
+      });
+    },
+    [isElectronData]
+  );
   const addShortcut = useCallback((shortcut) => {
-    setShortcuts((prev) => [...prev, { id: `ql-${Date.now()}`, ...shortcut }]);
-  }, []);
+    syncShortcuts((prev) => [...prev, { id: `ql-${Date.now()}`, ...shortcut }]);
+  }, [syncShortcuts]);
   const updateShortcut = useCallback((id, updates) => {
-    setShortcuts((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
-  }, []);
-  const removeShortcut = useCallback((id) => setShortcuts((prev) => prev.filter((s) => s.id !== id)), []);
-  const reorderShortcuts = useCallback((newOrder) => setShortcuts(newOrder), []);
+    syncShortcuts((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
+  }, [syncShortcuts]);
+  const removeShortcut = useCallback((id) => {
+    syncShortcuts((prev) => prev.filter((s) => s.id !== id));
+  }, [syncShortcuts]);
+  const reorderShortcuts = useCallback((newOrder) => {
+    syncShortcuts(() => newOrder);
+  }, [syncShortcuts]);
 
-  // Clear browsing data
   const clearBrowsingData = useCallback(
-    ({ history: clearHist = true, bookmarks: clearBm = false } = {}) => {
-      if (clearHist) clearHistory();
+    async ({ history: clearHist = true, searchHistory: clearSearch = true, bookmarks: clearBm = false, range = 'all' } = {}) => {
+      if (isElectronData) {
+        await window.lumen.data.clearBrowsingData({
+          history: clearHist,
+          searchHistory: clearSearch,
+          bookmarks: clearBm,
+          range,
+        });
+        await refreshFromDb();
+        return;
+      }
+      if (clearHist) setHistory([]);
       if (clearBm) setBookmarks([]);
     },
-    [clearHistory]
+    [isElectronData, refreshFromDb]
   );
 
   return (
@@ -320,14 +473,21 @@ export function BrowserProvider({ children }) {
         downloads,
         removeDownload,
         history,
+        searchHistory,
         addHistoryEntry,
+        queryHistory,
         removeHistoryEntry,
         clearHistory,
         bookmarks,
+        bookmarkFolders,
         addBookmark,
         updateBookmark,
         removeBookmark,
         toggleBookmarkPin,
+        createBookmarkFolder,
+        deleteBookmarkFolder,
+        exportBookmarks,
+        importBookmarks,
         tasks,
         addTask,
         toggleTask,

@@ -50,6 +50,10 @@ app.on('before-quit', () => {
   windowManager.persistAllSessions();
 });
 
+app.on('will-quit', () => {
+  windowManager.closeDatabases();
+});
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();

@@ -2,17 +2,31 @@ import { app, BrowserWindow, screen } from 'electron';
 import { join } from 'path';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type { WindowState } from '@shared/types';
-import { SessionStore } from '../engine/SessionStore';
+import { LumenDatabase } from '../data/Database';
+import { BrowserRepository } from '../data/BrowserRepository';
 import { TabManager } from '../engine/TabManager';
 
 export interface ManagedWindow {
   window: BrowserWindow;
   tabManager: TabManager;
+  repository: BrowserRepository;
   isPrimary: boolean;
 }
 
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindow>();
+  private database: LumenDatabase | null = null;
+  private repository: BrowserRepository | null = null;
+
+  public getRepository(): BrowserRepository {
+    if (!this.repository) {
+      const baseDir = process.env['LUMEN_SESSION_DIR'] || app.getPath('userData');
+      const dbPath = join(baseDir, 'profiles', 'default', 'lumen.db');
+      this.database = new LumenDatabase(dbPath);
+      this.repository = new BrowserRepository(this.database.db);
+    }
+    return this.repository;
+  }
 
   public createMainWindow(options?: { restoreSession?: boolean }): BrowserWindow {
     const workArea = screen.getPrimaryDisplay().workAreaSize;
@@ -46,11 +60,12 @@ export class WindowManager {
     });
 
     const webContentsId = win.webContents.id;
-    const sessionDir = process.env['LUMEN_SESSION_DIR'] || app.getPath('userData');
-    const sessionStore = shouldRestore ? new SessionStore(sessionDir) : null;
-
-    const tabManager = new TabManager(win, { sessionStore });
-    this.windows.set(webContentsId, { window: win, tabManager, isPrimary });
+    const repository = this.getRepository();
+    const tabManager = new TabManager(win, {
+      repository,
+      persistSession: shouldRestore,
+    });
+    this.windows.set(webContentsId, { window: win, tabManager, repository, isPrimary });
 
     const emitWindowState = () => {
       if (win.isDestroyed()) return;
@@ -109,5 +124,12 @@ export class WindowManager {
     for (const managed of this.windows.values()) {
       managed.tabManager.persistNow();
     }
+  }
+
+  public closeDatabases(): void {
+    this.persistAllSessions();
+    this.database?.close();
+    this.database = null;
+    this.repository = null;
   }
 }

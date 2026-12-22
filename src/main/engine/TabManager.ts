@@ -16,7 +16,8 @@ import {
   isSafeNavigationUrl,
   normalizeAddressInput,
 } from '@shared/url';
-import type { PersistedClosedTab, SessionStore } from './SessionStore';
+import type { PersistedClosedTab, PersistedSession, SessionStore } from './SessionStore';
+import type { BrowserRepository } from '../data/BrowserRepository';
 
 interface ManagedTab {
   state: TabState;
@@ -35,6 +36,8 @@ const mkGroupId = (): string => `grp-${Date.now()}-${Math.random().toString(36).
 export interface TabManagerOptions {
   partition?: string;
   sessionStore?: SessionStore | null;
+  repository?: BrowserRepository | null;
+  persistSession?: boolean;
   idleSuspendMs?: number;
 }
 
@@ -42,6 +45,8 @@ export class TabManager {
   private readonly hostWindow: BrowserWindow;
   private readonly partition: string;
   private readonly sessionStore: SessionStore | null;
+  private readonly repository: BrowserRepository | null;
+  private readonly shouldPersistSession: boolean;
   private readonly idleSuspendMs: number;
 
   private tabs: ManagedTab[] = [];
@@ -59,6 +64,8 @@ export class TabManager {
     this.hostWindow = hostWindow;
     this.partition = options.partition || 'persist:lumen-default';
     this.sessionStore = options.sessionStore ?? null;
+    this.repository = options.repository ?? null;
+    this.shouldPersistSession = options.persistSession ?? Boolean(this.repository || this.sessionStore);
     this.idleSuspendMs = options.idleSuspendMs ?? DEFAULT_IDLE_SUSPEND_MS;
 
     const restored = this.restoreSession();
@@ -108,8 +115,9 @@ export class TabManager {
   }
 
   private restoreSession(): boolean {
-    if (!this.sessionStore) return false;
-    const saved = this.sessionStore.load();
+    if (!this.shouldPersistSession) return false;
+    const saved: PersistedSession | null =
+      this.repository?.loadSession('primary') ?? this.sessionStore?.load() ?? null;
     if (!saved || saved.tabs.length === 0) return false;
 
     this.groups = saved.groups;
@@ -151,7 +159,7 @@ export class TabManager {
   }
 
   private schedulePersist(): void {
-    if (!this.sessionStore || this.isDestroyed) return;
+    if (!this.shouldPersistSession || this.isDestroyed) return;
     if (this.persistTimer) clearTimeout(this.persistTimer);
     this.persistTimer = setTimeout(() => {
       this.persistNow();
@@ -159,12 +167,12 @@ export class TabManager {
   }
 
   public persistNow(): void {
-    if (!this.sessionStore) return;
+    if (!this.shouldPersistSession) return;
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
     }
-    this.sessionStore.save({
+    const payload: PersistedSession = {
       version: 1,
       activeTabId: this.activeTabId,
       tabs: this.tabs.map((t) => ({
@@ -179,7 +187,16 @@ export class TabManager {
       groups: this.groups.map((g) => ({ ...g })),
       closedTabStack: this.closedTabStack.slice(0, 25),
       savedAt: new Date().toISOString(),
-    });
+    };
+    try {
+      if (this.repository) {
+        this.repository.saveSession(payload, 'primary');
+      } else if (this.sessionStore) {
+        this.sessionStore.save(payload);
+      }
+    } catch (err) {
+      console.warn('[TabManager] Session persist skipped during teardown:', err);
+    }
   }
 
   public getSnapshot(): TabsSnapshot {
@@ -200,11 +217,14 @@ export class TabManager {
   private emitHistoryVisit(tabId: string, url: string, title: string): void {
     if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
     if (isInternalUrl(url)) return;
+    const visitedAt = new Date().toISOString();
+    const resolvedTitle = title || getHostnameTitle(url);
+    this.repository?.recordVisit({ url, title: resolvedTitle, visitedAt });
     const payload: HistoryVisitEvent = {
       tabId,
       url,
-      title: title || getHostnameTitle(url),
-      visitedAt: new Date().toISOString(),
+      title: resolvedTitle,
+      visitedAt,
     };
     this.hostWindow.webContents.send(IPC_CHANNELS.TABS.HISTORY_VISIT, payload);
   }
@@ -251,12 +271,13 @@ export class TabManager {
     });
 
     wc.on('did-start-loading', () => {
-      if (managed.isShowingInternalOrigin) return;
+      if (this.isDestroyed || managed.isShowingInternalOrigin) return;
       managed.state.isLoading = true;
       this.emitState(false);
     });
 
     wc.on('did-stop-loading', () => {
+      if (this.isDestroyed) return;
       const currentUrl = wc.getURL();
       if ((!currentUrl || currentUrl === 'about:blank') && !isInternalUrl(managed.state.url) && !managed.state.error) {
         return;
@@ -267,7 +288,7 @@ export class TabManager {
     });
 
     wc.on('did-navigate', (_event, url) => {
-      if (!url || url === 'about:blank') return;
+      if (this.isDestroyed || !url || url === 'about:blank') return;
       managed.isShowingInternalOrigin = false;
       managed.state.isSuspended = false;
       managed.state.url = url;
@@ -282,22 +303,23 @@ export class TabManager {
     });
 
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-      if (!isMainFrame || !url || url === 'about:blank') return;
+      if (this.isDestroyed || !isMainFrame || !url || url === 'about:blank') return;
       managed.state.url = url;
       this.syncNavCapabilities(managed);
       this.emitState(true);
     });
 
     wc.on('page-title-updated', (_event, title) => {
-      if (managed.isShowingInternalOrigin) return;
+      if (this.isDestroyed || managed.isShowingInternalOrigin) return;
       if (title && title.trim()) {
         managed.state.title = title.trim();
+        this.repository?.updateLatestHistoryTitle(managed.state.url, managed.state.title);
         this.emitState(true);
       }
     });
 
     wc.on('page-favicon-updated', (_event, favicons) => {
-      if (managed.isShowingInternalOrigin) return;
+      if (this.isDestroyed || managed.isShowingInternalOrigin) return;
       if (favicons && favicons.length > 0) {
         managed.state.favicon = favicons[0];
         this.emitState(true);
@@ -305,17 +327,19 @@ export class TabManager {
     });
 
     wc.on('media-started-playing', () => {
+      if (this.isDestroyed) return;
       managed.state.isAudible = true;
       this.emitState(false);
     });
 
     wc.on('media-paused', () => {
+      if (this.isDestroyed) return;
       managed.state.isAudible = false;
       this.emitState(false);
     });
 
     wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      if (!isMainFrame || errorCode === -3) return;
+      if (this.isDestroyed || !isMainFrame || errorCode === -3) return;
       const err: NavigationError = {
         code: errorCode,
         description: errorDescription || 'Failed to load page',
@@ -363,6 +387,9 @@ export class TabManager {
   private destroyTabView(managed: ManagedTab): void {
     if (!managed.view) return;
     try {
+      if (!managed.view.webContents.isDestroyed()) {
+        managed.view.webContents.removeAllListeners();
+      }
       if (!this.hostWindow.isDestroyed()) {
         this.hostWindow.contentView.removeChildView(managed.view);
       }
@@ -792,6 +819,10 @@ export class TabManager {
 
     const normalized = normalizeAddressInput(rawInput, searchEngineUrl);
     if (!normalized) return this.getSnapshot();
+
+    if (normalized.isSearch) {
+      this.repository?.recordSearch(rawInput.trim(), searchEngineUrl);
+    }
 
     managed.state.lastActiveAt = Date.now();
 

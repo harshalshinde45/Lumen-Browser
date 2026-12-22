@@ -49,6 +49,78 @@ export interface WindowState {
   platform: string;
 }
 
+export type HistoryDateFilter = 'all' | 'today' | 'week' | 'month';
+
+export interface HistoryItem {
+  id: string;
+  url: string;
+  title: string;
+  favicon: string;
+  visitCount: number;
+  visitedAt: string;
+}
+
+export interface SearchHistoryItem {
+  id: string;
+  query: string;
+  engine: string;
+  searchedAt: string;
+}
+
+export interface BookmarkItem {
+  id: string;
+  url: string;
+  title: string;
+  folder: string;
+  favicon: string;
+  isPinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceItem {
+  id: string;
+  label: string;
+  icon: string;
+  color: string;
+}
+
+export interface ShortcutItem {
+  id: string;
+  title: string;
+  url: string;
+  domain: string;
+}
+
+export interface TaskItem {
+  id: string;
+  text: string;
+  completed: boolean;
+  category: string;
+  priority: string;
+}
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  category: string;
+  updatedAt: string;
+}
+
+export interface HydratedBrowserData {
+  preferences: Record<string, unknown>;
+  workspaces: WorkspaceItem[];
+  activeWorkspaceId: string;
+  bookmarks: BookmarkItem[];
+  folders: string[];
+  history: HistoryItem[];
+  searchHistory: SearchHistoryItem[];
+  shortcuts: ShortcutItem[];
+  tasks: TaskItem[];
+  notes: NoteItem[];
+}
+
 export interface HistoryVisitEvent {
   tabId: string;
   url: string;
@@ -131,6 +203,32 @@ export interface LumenAPI {
     showProfileMenu: (profiles: ProfileMenuItem[]) => Promise<string | null>;
     onStateUpdated: (callback: (state: WindowState) => void) => () => void;
     onShortcut: (callback: (action: ShortcutAction) => void) => () => void;
+  };
+  data: {
+    hydrate: () => Promise<HydratedBrowserData>;
+    listHistory: (options?: { query?: string; dateFilter?: HistoryDateFilter; limit?: number }) => Promise<HistoryItem[]>;
+    removeHistory: (id: string) => Promise<void>;
+    clearHistory: (range?: 'all' | 'hour' | 'day' | 'week') => Promise<void>;
+    listSearchHistory: (limit?: number) => Promise<SearchHistoryItem[]>;
+    listBookmarks: (options?: { query?: string; folder?: string }) => Promise<BookmarkItem[]>;
+    addBookmark: (input: { url: string; title: string; folder?: string; favicon?: string; isPinned?: boolean }) => Promise<BookmarkItem | null>;
+    updateBookmark: (id: string, updates: Partial<Pick<BookmarkItem, 'title' | 'url' | 'folder' | 'isPinned'>>) => Promise<BookmarkItem | null>;
+    toggleBookmarkPin: (id: string) => Promise<void>;
+    removeBookmark: (id: string) => Promise<void>;
+    exportBookmarks: () => Promise<{ exported: boolean; filePath?: string; count?: number }>;
+    importBookmarks: () => Promise<{ imported: number; skipped: number; canceled?: boolean }>;
+    createFolder: (name: string) => Promise<string[]>;
+    deleteFolder: (name: string) => Promise<string[]>;
+    addWorkspace: (label: string) => Promise<WorkspaceItem>;
+    renameWorkspace: (id: string, label: string) => Promise<void>;
+    deleteWorkspace: (id: string) => Promise<void>;
+    switchWorkspace: (id: string) => Promise<void>;
+    updatePreferences: (updates: Record<string, unknown>) => Promise<Record<string, unknown>>;
+    resetPreferences: () => Promise<void>;
+    saveShortcuts: (items: ShortcutItem[]) => Promise<ShortcutItem[]>;
+    saveTasks: (items: TaskItem[]) => Promise<TaskItem[]>;
+    saveNotes: (items: NoteItem[]) => Promise<NoteItem[]>;
+    clearBrowsingData: (options: { history?: boolean; searchHistory?: boolean; bookmarks?: boolean; range?: 'all' | 'hour' | 'day' | 'week' }) => Promise<void>;
   };
   app: {
     getInfo: () => Promise<AppInfo>;
