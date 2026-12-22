@@ -222,8 +222,8 @@ export default function TabBar({ onOpenCommandPalette }) {
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-label="Search Tabs & Quick Commands"
-            title="Search Tabs & Quick Commands (Cmd/Ctrl+K)"
+            aria-label="Search Open Tabs"
+            title="Search Open Tabs (Cmd/Ctrl+K)"
             className="h-7 px-2 flex items-center gap-1.5 rounded-[var(--radius-sm)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <Search size={12} />

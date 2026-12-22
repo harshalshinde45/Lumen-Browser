@@ -19,7 +19,7 @@ export default function SidebarFooter({
           className="flex-1 h-7 px-2 flex items-center gap-2 rounded-[var(--radius-sm)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
         >
           {verticalTabs ? <PanelTop size={13} /> : <PanelLeft size={13} />}
-          <span className="truncate">{verticalTabs ? 'Horizontal Tabs' : 'Vertical Tabs'}</span>
+          <span className="truncate">{verticalTabs ? 'Top Tabs' : 'Side Tabs'}</span>
         </button>
       )}
       <button
