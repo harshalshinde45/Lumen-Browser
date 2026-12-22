@@ -191,12 +191,6 @@ export default function BrowserWindow() {
         backgroundPosition: 'center',
       }}
     >
-      {/* Subtle Ambient Accent Glow (visible on internal pages) */}
-      <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-[-10%] right-[-5%] w-[50%] h-[50%] rounded-full blur-[120px] opacity-15" style={{ backgroundColor: 'var(--accent)' }} />
-        <div className="absolute bottom-[-10%] left-[-10%] w-[45%] h-[45%] rounded-full blur-[100px] opacity-10" style={{ backgroundColor: 'var(--accent)' }} />
-      </div>
-
       {/* Left Sidebar (hidden in Focus Mode) */}
       {!isFocusMode && (
         <Sidebar onOpenOrganizeModal={() => setOrganizeModalOpen(true)} />

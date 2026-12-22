@@ -6,14 +6,41 @@ import { themes } from '../data/themes';
 export const BrowserContext = createContext(null);
 export const SEARCH_ENGINES = SHARED_SEARCH_ENGINES;
 
+const DARK_IRIS_ACCENT = '#8065E8';
+const LIGHT_IRIS_ACCENT = '#5B43D6';
+
+function hexToRgb(hex) {
+  const clean = String(hex || '').replace('#', '').trim();
+  if (clean.length !== 6) return null;
+  const r = parseInt(clean.substring(0, 2), 16);
+  const g = parseInt(clean.substring(2, 4), 16);
+  const b = parseInt(clean.substring(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
+  return { r, g, b };
+}
+
+/**
+ * Computes WCAG 2.1 relative luminance and returns a guaranteed high-contrast foreground (#0B0D12 or #FFFFFF).
+ */
+function computeTextOnAccent(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return '#FFFFFF';
+  const toLinear = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * toLinear(rgb.r) + 0.7152 * toLinear(rgb.g) + 0.0722 * toLinear(rgb.b);
+  return lum > 0.36 ? '#0B0D12' : '#FFFFFF';
+}
+
 const DEFAULT_SETTINGS = {
-  theme: 'obsidian-glass',
+  theme: 'lumen-iris',
   themeMode: 'dark',
   darkMode: true,
-  accentColor: '#7C5CFF',
-  blurAmount: 20,
-  transparency: 0.04,
-  borderRadius: 16,
+  accentColor: DARK_IRIS_ACCENT,
+  blurAmount: 0,
+  transparency: 1,
+  borderRadius: 14,
   layoutDensity: 'comfortable',
   sidebarWidth: 240,
   isSidebarCollapsed: false,
@@ -150,7 +177,7 @@ export function BrowserProvider({ children }) {
     });
   }, []);
 
-  // Apply theme CSS tokens dynamically
+  // Apply Lumen Iris semantic CSS tokens dynamically
   useEffect(() => {
     const applyTheme = () => {
       const mode = settings.themeMode || (settings.darkMode ? 'dark' : 'light');
@@ -160,6 +187,7 @@ export function BrowserProvider({ children }) {
       }
       const root = document.documentElement;
       root.setAttribute('data-theme', resolved);
+      root.setAttribute('data-reduced-motion', settings.animationsEnabled === false ? 'true' : 'false');
 
       Object.values(THEME_TOKEN_MAP).forEach((cssVar) => root.style.removeProperty(cssVar));
 
@@ -172,19 +200,44 @@ export function BrowserProvider({ children }) {
         });
       }
 
-      root.style.setProperty('--glass-blur', `${settings.blurAmount ?? 20}px`);
-      root.style.setProperty('--glass-opacity', String(settings.transparency ?? 0.04));
-      root.style.setProperty('--radius-lg', `${settings.borderRadius ?? 16}px`);
+      // Wire optional blur, radius, and surface opacity directly to real CSS tokens
+      const blurPx = Math.max(0, Math.min(24, Number(settings.blurAmount ?? 0)));
+      root.style.setProperty('--surface-blur', `${blurPx}px`);
+      root.style.setProperty('--glass-blur', `${blurPx}px`);
 
-      if (settings.accentColor) {
-        root.style.setProperty('--accent', settings.accentColor);
-        const hex = settings.accentColor.replace('#', '');
-        if (hex.length === 6) {
-          const r = parseInt(hex.substring(0, 2), 16);
-          const g = parseInt(hex.substring(2, 4), 16);
-          const b = parseInt(hex.substring(4, 6), 16);
-          root.style.setProperty('--accent-rgb', `${r}, ${g}, ${b}`);
+      const radiusLg = Math.max(4, Math.min(22, Number(settings.borderRadius ?? 14)));
+      root.style.setProperty('--radius-lg', `${radiusLg}px`);
+      root.style.setProperty('--radius-md', `${Math.max(4, Math.round(radiusLg * 0.72))}px`);
+      root.style.setProperty('--radius-sm', `${Math.max(3, Math.round(radiusLg * 0.45))}px`);
+
+      // Legacy saved transparency (0..0.3) gracefully normalized to solid 1.0 unless in 0.6..1.0 range
+      const rawOpacity = Number(settings.transparency ?? 1);
+      const cardAlpha = rawOpacity >= 0.6 && rawOpacity <= 1 ? rawOpacity : 1;
+      root.style.setProperty('--surface-card-alpha', String(cardAlpha));
+      if (cardAlpha < 0.99) {
+        const baseCardHex =
+          (preset && ((resolved === 'dark' && preset.isDark) || (resolved === 'light' && !preset.isDark))
+            ? preset.variables?.['--bg-card']
+            : null) || (resolved === 'dark' ? '#171B26' : '#FFFFFF');
+        const cardRgb = hexToRgb(baseCardHex);
+        if (cardRgb) {
+          root.style.setProperty('--bg-card', `rgba(${cardRgb.r}, ${cardRgb.g}, ${cardRgb.b}, ${cardAlpha})`);
         }
+      }
+
+      // Accent resolution: auto-adapt official Iris accent between Dark (#8065E8) & Light (#5B43D6)
+      let activeAccent = settings.accentColor || (resolved === 'dark' ? DARK_IRIS_ACCENT : LIGHT_IRIS_ACCENT);
+      if (resolved === 'light' && activeAccent.toUpperCase() === DARK_IRIS_ACCENT) {
+        activeAccent = LIGHT_IRIS_ACCENT;
+      } else if (resolved === 'dark' && activeAccent.toUpperCase() === LIGHT_IRIS_ACCENT) {
+        activeAccent = DARK_IRIS_ACCENT;
+      }
+
+      root.style.setProperty('--accent', activeAccent);
+      root.style.setProperty('--text-on-accent', computeTextOnAccent(activeAccent));
+      const rgb = hexToRgb(activeAccent);
+      if (rgb) {
+        root.style.setProperty('--accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
       }
     };
 
@@ -232,7 +285,7 @@ export function BrowserProvider({ children }) {
         theme: themeId,
         themeMode: isDark ? 'dark' : 'light',
         darkMode: isDark,
-        accentColor: theme.variables?.['--accent'] || '#7C5CFF',
+        accentColor: theme.variables?.['--accent'] || (isDark ? DARK_IRIS_ACCENT : LIGHT_IRIS_ACCENT),
       });
     },
     [updateSettings]
