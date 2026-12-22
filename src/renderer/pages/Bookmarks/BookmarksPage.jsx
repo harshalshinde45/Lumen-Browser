@@ -3,6 +3,10 @@ import { Bookmark, X, Pin, Search, Plus, Pencil, Check, FolderPlus, Upload, Down
 import { isInternalUrl, normalizeAddressInput } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
 import useTabs from '../../hooks/useTabs';
+import InternalPageShell from '../../components/ui/InternalPageShell';
+import Button from '../../components/ui/Button';
+import Input from '../../components/ui/Input';
+import EmptyState from '../../components/ui/EmptyState';
 
 export default function BookmarksPage() {
   const {
@@ -15,7 +19,6 @@ export default function BookmarksPage() {
     createBookmarkFolder,
     exportBookmarks,
     importBookmarks,
-    settings,
     setActiveSidebarId,
   } = useContext(BrowserContext);
   const { navigateActiveTab, activeTab } = useTabs();
@@ -83,34 +86,22 @@ export default function BookmarksPage() {
   };
 
   return (
-    <div className="space-y-4 animate-fade-in h-full flex flex-col text-[var(--text-primary)]">
-      <div className="border-b border-[var(--border-color)] pb-3 flex items-center justify-between shrink-0 gap-2">
-        <div>
-          <h2 className="text-lg font-bold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-            <Bookmark size={20} style={{ color: settings.accentColor }} />
-            Bookmarks
-          </h2>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            {bookmarks.length} saved{statusMessage ? ` · ${statusMessage}` : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={handleImport}
-            title="Import bookmarks (HTML or JSON)"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all"
-          >
-            <Upload size={12} /> Import
-          </button>
-          <button
-            onClick={handleExport}
-            title="Export bookmarks (HTML or JSON)"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all"
-          >
-            <Download size={12} /> Export
-          </button>
+    <InternalPageShell
+      icon={Bookmark}
+      title="Bookmarks"
+      subtitle={`${bookmarks.length} saved${statusMessage ? ` · ${statusMessage}` : ''}`}
+      actions={
+        <>
+          <Button variant="secondary" size="sm" onClick={handleImport} aria-label="Import bookmarks">
+            <Upload size={13} /> Import
+          </Button>
+          <Button variant="secondary" size="sm" onClick={handleExport} aria-label="Export bookmarks">
+            <Download size={13} /> Export
+          </Button>
           {activeTab && !isInternalUrl(activeTab.url) && !isCurrentBookmarked && (
-            <button
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() =>
                 addBookmark({
                   title: activeTab.title || activeTab.url,
@@ -118,152 +109,175 @@ export default function BookmarksPage() {
                   folder: selectedFolder === 'All' ? 'General' : selectedFolder,
                 })
               }
-              className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-lg border border-[var(--border-accent)] text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-all"
             >
               <Plus size={13} /> Bookmark Current
+            </Button>
+          )}
+        </>
+      }
+    >
+      {/* Folder Tabs + Search */}
+      <div className="space-y-3 mb-4 shrink-0">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {['All', ...bookmarkFolders].map((folder) => (
+            <button
+              key={folder}
+              type="button"
+              onClick={() => setSelectedFolder(folder)}
+              aria-pressed={selectedFolder === folder}
+              className={`h-7 px-3 rounded-[var(--radius-sm)] text-xs font-medium border transition-colors ${
+                selectedFolder === folder
+                  ? 'border-[var(--border-accent)] bg-[var(--bg-active)] text-[var(--accent)]'
+                  : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]'
+              }`}
+            >
+              {folder}
             </button>
+          ))}
+          {showFolderInput ? (
+            <form onSubmit={handleCreateFolder} className="inline-flex items-center">
+              <input
+                autoFocus
+                aria-label="New bookmark folder name"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onBlur={() => { if (!newFolderName.trim()) setShowFolderInput(false); }}
+                onKeyDown={(e) => { if (e.key === 'Escape') setShowFolderInput(false); }}
+                placeholder="Folder name..."
+                className="h-7 px-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-input)] border border-[var(--accent)] text-xs text-[var(--text-primary)] focus:outline-none w-36"
+              />
+            </form>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setShowFolderInput(true)}>
+              <FolderPlus size={13} /> New Folder
+            </Button>
           )}
         </div>
-      </div>
 
-      {/* Folder Tabs */}
-      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-        {['All', ...bookmarkFolders].map((folder) => (
-          <button
-            key={folder}
-            onClick={() => setSelectedFolder(folder)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all ${
-              selectedFolder === folder
-                ? 'border-[var(--accent)] bg-[var(--bg-card)] text-[var(--accent)]'
-                : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            {folder}
-          </button>
-        ))}
-        {showFolderInput ? (
-          <form onSubmit={handleCreateFolder} className="inline-flex items-center gap-1">
-            <input
-              autoFocus
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              onBlur={() => { if (!newFolderName.trim()) setShowFolderInput(false); }}
-              onKeyDown={(e) => { if (e.key === 'Escape') setShowFolderInput(false); }}
-              placeholder="Folder name..."
-              className="h-7 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--accent)] text-[11px] text-[var(--text-primary)] focus:outline-none w-32"
-            />
-          </form>
-        ) : (
-          <button
-            onClick={() => setShowFolderInput(true)}
-            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-          >
-            <FolderPlus size={12} /> New Folder
-          </button>
-        )}
-      </div>
-
-      <div className="relative shrink-0">
-        <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-        <input
+        <Input
+          icon={Search}
           type="text"
-          placeholder="Search bookmarks..."
+          aria-label="Search bookmarks"
+          placeholder="Search bookmarks by title or URL..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="w-full h-9 pl-9 pr-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors"
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar">
-        <div className="grid grid-cols-1 gap-2">
-          {filtered.map((bm) => (
+      {/* Bookmarks List */}
+      <div className="flex-1 overflow-y-auto custom-scrollbar space-y-2 pb-4">
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={Bookmark}
+            title={query || selectedFolder !== 'All' ? 'No matching bookmarks' : 'No bookmarks saved yet'}
+            description={
+              query || selectedFolder !== 'All'
+                ? 'Try clearing your search or switching to All folders.'
+                : 'Press Cmd/Ctrl+D or click the star icon in the address bar while browsing to save pages.'
+            }
+          />
+        ) : (
+          filtered.map((bm) => (
             <div
               key={bm.id}
-              onClick={() => {
-                if (editingId === bm.id) return;
-                navigateActiveTab(bm.url);
-                setActiveSidebarId(null);
-              }}
-              className="p-3 rounded-xl border border-[var(--border-color)] hover:border-[var(--border-hover)] bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] flex items-center justify-between transition-all cursor-default group"
+              className="p-3 rounded-[var(--radius-lg)] border border-[var(--border-color)] hover:border-[var(--border-hover)] bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] flex items-center justify-between gap-3 transition-colors group"
             >
               {editingId === bm.id ? (
-                <div className="flex-1 flex items-center gap-2 mr-3" onClick={(e) => e.stopPropagation()}>
+                <div className="flex-1 flex flex-wrap items-center gap-2">
                   <input
                     autoFocus
+                    aria-label="Bookmark title"
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditingId(null); }}
-                    className="flex-1 h-7 px-2 rounded bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                    className="flex-1 min-w-[140px] h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                   />
                   <input
+                    aria-label="Bookmark URL"
                     value={editUrl}
                     onChange={(e) => setEditUrl(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditingId(null); }}
-                    className="flex-1 h-7 px-2 rounded bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent)]"
+                    className="flex-1 min-w-[180px] h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent)]"
                   />
                   <select
+                    aria-label="Bookmark folder"
                     value={editFolder}
                     onChange={(e) => setEditFolder(e.target.value)}
-                    className="h-7 px-2 rounded bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-primary)] focus:outline-none"
+                    className="h-8 px-2 rounded-[var(--radius-sm)] bg-[var(--bg-input)] border border-[var(--border-color)] text-xs text-[var(--text-primary)]"
                   >
                     {bookmarkFolders.map((f) => (
                       <option key={f} value={f} className="bg-[var(--bg-popover)]">{f}</option>
                     ))}
                   </select>
-                  <button onClick={saveEdit} className="p-1.5 rounded text-emerald-400 hover:bg-emerald-500/10" title="Save">
-                    <Check size={13} />
-                  </button>
-                  <button onClick={() => setEditingId(null)} className="p-1.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)]" title="Cancel">
+                  <Button variant="primary" size="sm" onClick={saveEdit} aria-label="Save bookmark">
+                    <Check size={13} /> Save
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setEditingId(null)} aria-label="Cancel editing">
                     <X size={13} />
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-[var(--bg-hover)] flex items-center justify-center text-sm font-bold text-[var(--text-secondary)] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateActiveTab(bm.url);
+                      setActiveSidebarId(null);
+                    }}
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-[var(--radius-sm)]"
+                  >
+                    <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] text-[var(--accent)] flex items-center justify-center text-xs font-semibold shrink-0">
                       {bm.title.charAt(0).toUpperCase()}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{bm.title}</div>
-                      <div className="text-[10px] text-[var(--text-muted)] truncate mt-0.5">{bm.url}</div>
-                      {bm.folder && <div className="text-[9px] text-[var(--text-muted)] opacity-60 mt-0.5">{bm.folder}</div>}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">{bm.title}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5 flex items-center gap-2">
+                        <span className="truncate">{bm.url}</span>
+                        {bm.folder && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[11px] text-[var(--text-secondary)] shrink-0">
+                            {bm.folder}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1 ml-3 shrink-0">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); startEdit(bm); }}
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      variant="icon"
+                      size="sm"
+                      onClick={() => startEdit(bm)}
+                      aria-label={`Edit ${bm.title}`}
                       title="Edit bookmark"
-                      className="p-1.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
                     >
-                      <Pencil size={12} />
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); toggleBookmarkPin(bm.id); }}
-                      title={bm.isPinned ? 'Unpin' : 'Pin to Sidebar'}
-                      className="p-1.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] transition-colors"
-                      style={bm.isPinned ? { color: settings.accentColor } : {}}
+                      <Pencil size={13} />
+                    </Button>
+                    <Button
+                      variant="icon"
+                      size="sm"
+                      active={bm.isPinned}
+                      onClick={() => toggleBookmarkPin(bm.id)}
+                      aria-label={bm.isPinned ? `Unpin ${bm.title}` : `Pin ${bm.title} to sidebar`}
+                      title={bm.isPinned ? 'Unpin from Sidebar' : 'Pin to Sidebar'}
                     >
-                      <Pin size={12} />
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); removeBookmark(bm.id); }}
+                      <Pin size={13} />
+                    </Button>
+                    <Button
+                      variant="icon"
+                      size="sm"
+                      onClick={() => removeBookmark(bm.id)}
+                      aria-label={`Delete ${bm.title}`}
                       title="Delete bookmark"
-                      className="p-1.5 rounded text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400 transition-colors"
+                      className="hover:text-red-400 hover:bg-red-500/10"
                     >
-                      <X size={12} />
-                    </button>
+                      <X size={13} />
+                    </Button>
                   </div>
                 </>
               )}
             </div>
-          ))}
-          {filtered.length === 0 && (
-            <div className="text-center py-16 text-xs text-[var(--text-muted)] italic">
-              {query || selectedFolder !== 'All' ? 'No bookmarks match your filter.' : 'No bookmarks yet. Star pages while browsing to add them.'}
-            </div>
-          )}
-        </div>
+          ))
+        )}
       </div>
-    </div>
+    </InternalPageShell>
   );
 }

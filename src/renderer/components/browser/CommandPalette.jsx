@@ -304,32 +304,36 @@ export default function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-start justify-center pt-20 px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick Commands and Unified Search"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-start justify-center pt-20 px-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl border border-[var(--border-color)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-[var(--radius-lg)] border border-[var(--border-hover)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 px-4 h-12 border-b border-[var(--border-color)]">
-          <Search size={15} style={{ color: 'var(--accent)' }} />
+          <Search size={15} aria-hidden="true" className="text-[var(--accent)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
+            aria-label="Search tabs, bookmarks, history, or type a command"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Search tabs, bookmarks, history, or type a command..."
-            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+            className="flex-1 bg-transparent text-[13px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
           />
-          <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[10px] font-mono text-[var(--text-muted)]">
+          <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[11px] font-mono text-[var(--text-secondary)]">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-96 overflow-y-auto custom-scrollbar py-1.5">
+        <div role="listbox" aria-label="Search results" className="max-h-96 overflow-y-auto custom-scrollbar py-1.5">
           {items.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+            <div className="px-4 py-8 text-center text-xs text-[var(--text-secondary)]">
               No matching tabs, bookmarks, history, or commands.
             </div>
           ) : (
@@ -339,6 +343,9 @@ export default function CommandPalette({
               return (
                 <button
                   key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
                   onMouseEnter={() => setSelectedIdx(idx)}
                   onClick={() => executeItem(item)}
                   className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
@@ -347,22 +354,23 @@ export default function CommandPalette({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Icon
-                      size={14}
+                      size={15}
+                      aria-hidden="true"
                       className="shrink-0"
-                      style={{ color: isSelected ? 'var(--accent)' : 'var(--text-muted)' }}
+                      style={{ color: isSelected ? 'var(--accent)' : 'var(--text-secondary)' }}
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                         {item.label}
                       </div>
                       {item.sublabel && (
-                        <div className="text-[10px] text-[var(--text-muted)] truncate">
+                        <div className="text-[11px] text-[var(--text-secondary)] truncate">
                           {item.sublabel}
                         </div>
                       )}
                     </div>
                   </div>
-                  <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)] shrink-0">
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] text-[var(--text-secondary)] shrink-0">
                     {item.category}
                   </span>
                 </button>
