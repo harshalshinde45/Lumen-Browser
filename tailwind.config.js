@@ -1,24 +1,28 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
+    "./src/renderer/index.html",
+    "./src/renderer/**/*.{js,ts,jsx,tsx}",
   ],
   theme: {
     extend: {
       colors: {
         lumen: {
-          bg: '#090B10',
-          secondary: '#11151D',
-          card: 'rgba(255, 255, 255, 0.05)',
-          border: 'rgba(255, 255, 255, 0.08)',
-          primary: '#F8FAFC',
-          secondaryText: '#94A3B8',
-          accent: '#4FD1C5',
+          bg: 'var(--bg-app)',
+          surface: 'var(--bg-surface)',
+          card: 'var(--bg-card)',
+          cardHover: 'var(--bg-card-hover)',
+          input: 'var(--bg-input)',
+          border: 'var(--border-color)',
+          borderHover: 'var(--border-hover)',
+          primary: 'var(--text-primary)',
+          secondaryText: 'var(--text-secondary)',
+          mutedText: 'var(--text-muted)',
+          accent: 'var(--accent)',
         }
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
+        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
       },
       backdropBlur: {
         '20px': '20px',

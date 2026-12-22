@@ -1,0 +1,63 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { IPC_CHANNELS } from '@shared/ipcChannels';
+import type {
+  HistoryVisitEvent,
+  LumenAPI,
+  ProfileMenuItem,
+  ShortcutAction,
+  TabsSnapshot,
+  ViewportBounds,
+  WindowState,
+} from '@shared/types';
+
+function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
+  const listener = (_event: IpcRendererEvent, payload: T) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+  };
+}
+
+const lumenAPI: LumenAPI = {
+  tabs: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.GET_STATE),
+    create: (options) => ipcRenderer.invoke(IPC_CHANNELS.TABS.CREATE, options),
+    close: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.CLOSE, tabId),
+    select: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SELECT, tabId),
+    duplicate: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.DUPLICATE, tabId),
+    pin: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.PIN, tabId),
+    mute: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.MUTE, tabId),
+    reorder: (fromIndex, toIndex) => ipcRenderer.invoke(IPC_CHANNELS.TABS.REORDER, fromIndex, toIndex),
+    restoreClosed: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.RESTORE_CLOSED),
+    navigate: (tabId, rawInput, searchEngine) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TABS.NAVIGATE, tabId, rawInput, searchEngine),
+    goBack: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.GO_BACK, tabId),
+    goForward: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.GO_FORWARD, tabId),
+    reload: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.RELOAD, tabId),
+    stop: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.STOP, tabId),
+    setViewportBounds: (bounds: ViewportBounds) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_VIEWPORT_BOUNDS, bounds),
+    setViewportVisible: (visible: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_VIEWPORT_VISIBLE, visible),
+    openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.OPEN_DEVTOOLS, tabId),
+    onStateUpdated: (cb) => subscribe<TabsSnapshot>(IPC_CHANNELS.TABS.STATE_UPDATED, cb),
+    onHistoryVisit: (cb) => subscribe<HistoryVisitEvent>(IPC_CHANNELS.TABS.HISTORY_VISIT, cb),
+  },
+  window: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.GET_STATE),
+    minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.MINIMIZE),
+    maximize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.MAXIMIZE),
+    close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.CLOSE),
+    newWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.NEW_WINDOW),
+    showTabContextMenu: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.SHOW_TAB_CONTEXT_MENU, tabId),
+    showProfileMenu: (profiles: ProfileMenuItem[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WINDOW.SHOW_PROFILE_MENU, profiles),
+    onStateUpdated: (cb) => subscribe<WindowState>(IPC_CHANNELS.WINDOW.STATE_UPDATED, cb),
+    onShortcut: (cb) => subscribe<ShortcutAction>(IPC_CHANNELS.WINDOW.SHORTCUT_TRIGGERED, cb),
+  },
+  app: {
+    getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP.GET_INFO),
+  },
+};
+
+contextBridge.exposeInMainWorld('lumen', lumenAPI);

@@ -1,21 +1,42 @@
-# Lumen Browser
+# Lumen Browser 2.0
 
-Lumen Browser is a premium, minimal, elegant, modern, and professional frontend for a desktop web browser. It is inspired by the aesthetics of Arc Browser, Apple VisionOS, Raycast, Linear, and Nothing OS.
+A next-generation desktop web browser built with **Electron**, **Chromium `WebContentsView`**, **React 19**, **TypeScript**, **Vite**, and **Tailwind CSS**.
 
-## Tech Stack
-- **Framework:** React 19 + Vite
-- **Styling:** Tailwind CSS (Custom Color System & Backdrop Filters)
-- **Icons:** Lucide React
-- **Animations:** Framer Motion
-- **Design Elements:** CSS Variables for dynamic themes, custom scrollbars, and premium glassmorphism.
+## Architecture
 
-## Getting Started
+- **Main Process (`src/main/`)**: Native desktop window management, `WebContentsView` tab engine, strict IPC payload & sender validation, and OS-level application/context menus.
+- **Preload Layer (`src/preload/`)**: Sandboxed `contextBridge` API (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`).
+- **Shared Core (`src/shared/`)**: Single source of truth for IPC channel definitions, TypeScript contracts, and URL/search normalization.
+- **Chrome Renderer (`src/renderer/`)**: React 19 + Tailwind CSS browser chrome, sidebar, omnibox, new tab dashboard, bookmarks, history, and customization studio.
 
-To get the development server running:
+## Development
 
 ```bash
-# 1. Install dependencies
+# Install dependencies
 npm install
 
-# 2. Run the development server
+# Run in development mode (launches native Electron desktop app with HMR)
 npm run dev
+
+# Build production bundles (main, preload, renderer)
+npm run build
+
+# Launch compiled production build
+npm start
+```
+
+## Quality & Testing
+
+```bash
+# TypeScript strict checks
+npm run typecheck
+
+# ESLint
+npm run lint
+
+# Unit & integration tests (Vitest)
+npm test
+
+# Live Electron E2E tests (Playwright + Electron)
+npm run test:e2e
+```
