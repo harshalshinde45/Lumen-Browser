@@ -34,7 +34,8 @@ app.whenReady().then(() => {
   buildApplicationMenu({
     getFocusedWindow: () => windowManager.getFocusedWindow(),
     getTabManager: (win) => windowManager.getByWindow(win)?.tabManager,
-    createWindow: () => windowManager.createMainWindow(),
+    createWindow: () => windowManager.createMainWindow({ restoreSession: false }),
+    createPrivateWindow: () => windowManager.createMainWindow({ isPrivate: true }),
   });
 
   windowManager.createMainWindow();

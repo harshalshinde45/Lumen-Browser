@@ -123,7 +123,7 @@ function getGreeting() {
 }
 
 export default function NewTabPage() {
-  const { settings, shortcuts, addShortcut, removeShortcut, updateShortcut, setActiveSidebarId, activeProfile } = useContext(BrowserContext);
+  const { settings, shortcuts, addShortcut, removeShortcut, updateShortcut, setActiveSidebarId, activeProfile, isPrivate } = useContext(BrowserContext);
   const { navigateActiveTab } = useTabs();
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -191,16 +191,27 @@ export default function NewTabPage() {
         )}
       </AnimatePresence>
 
-      {/* Greeting */}
-      {settings.showGreeting && (
+      {/* Greeting or Private Browsing Banner */}
+      {isPrivate ? (
         <div className="w-full text-center mt-4 mb-6 shrink-0">
-          <h1 className="text-[30px] font-bold text-[var(--text-primary)] tracking-tight">
-            {getGreeting()}
+          <h1 className="text-[28px] font-bold text-violet-300 tracking-tight">
+            🕶️ Private Browsing
           </h1>
-          <p className="text-[13px] text-[var(--text-secondary)] mt-1.5">
-            {activeProfile?.name ? `${activeProfile.name} · ` : ''}Let's make today productive.
+          <p className="text-[12px] text-[var(--text-secondary)] mt-1.5 max-w-md mx-auto">
+            Uses an isolated in-memory Electron session. History, search queries, cookies, and site storage are cleared when this window closes.
           </p>
         </div>
+      ) : (
+        settings.showGreeting && (
+          <div className="w-full text-center mt-4 mb-6 shrink-0">
+            <h1 className="text-[30px] font-bold text-[var(--text-primary)] tracking-tight">
+              {getGreeting()}
+            </h1>
+            <p className="text-[13px] text-[var(--text-secondary)] mt-1.5">
+              {activeProfile?.name ? `${activeProfile.name} · ` : ''}Let's make today productive.
+            </p>
+          </div>
+        )
       )}
 
       {/* Search Bar */}

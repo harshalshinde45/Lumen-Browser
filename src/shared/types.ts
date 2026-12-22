@@ -33,7 +33,22 @@ export interface TabsSnapshot {
   tabs: TabState[];
   groups: TabGroup[];
   activeTabId: string;
+  activeWorkspaceId: string;
   canRestoreTab: boolean;
+}
+
+export interface ProfileRecord {
+  id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  partition: string;
+  isActive: boolean;
+}
+
+export interface ProfileChangedEvent {
+  profile: ProfileRecord;
+  isPrivate: boolean;
 }
 
 export interface ViewportBounds {
@@ -47,6 +62,9 @@ export interface WindowState {
   isMaximized: boolean;
   isFullScreen: boolean;
   platform: string;
+  isPrivate: boolean;
+  profileId: string;
+  profileName: string;
 }
 
 export type HistoryDateFilter = 'all' | 'today' | 'week' | 'month';
@@ -190,8 +208,18 @@ export interface LumenAPI {
     setViewportBounds: (bounds: ViewportBounds) => Promise<void>;
     setViewportVisible: (visible: boolean) => Promise<void>;
     openDevTools: (tabId?: string) => Promise<void>;
+    setWorkspace: (workspaceId: string) => Promise<TabsSnapshot>;
+    moveToWorkspace: (tabId: string, workspaceId: string) => Promise<TabsSnapshot>;
     onStateUpdated: (callback: (snapshot: TabsSnapshot) => void) => () => void;
     onHistoryVisit: (callback: (visit: HistoryVisitEvent) => void) => () => void;
+  };
+  profiles: {
+    list: () => Promise<ProfileRecord[]>;
+    create: (name: string, avatar?: string, color?: string) => Promise<ProfileRecord>;
+    switch: (profileId: string) => Promise<{ profile: ProfileRecord; tabs: TabsSnapshot }>;
+    delete: (profileId: string) => Promise<ProfileRecord[]>;
+    openPrivateWindow: () => Promise<void>;
+    onChanged: (callback: (event: ProfileChangedEvent) => void) => () => void;
   };
   window: {
     getState: () => Promise<WindowState>;

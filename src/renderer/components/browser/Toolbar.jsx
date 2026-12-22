@@ -14,12 +14,12 @@ export default function Toolbar() {
   const {
     activeSidebarId, setActiveSidebarId,
     bookmarks, addBookmark, removeBookmark,
-    profiles, activeProfile, changeProfile,
+    profiles, activeProfile, isPrivate, changeProfile,
     settings, history,
   } = useContext(BrowserContext);
 
   const {
-    activeTab, activeTabId, tabs, groups,
+    activeTab, activeTabId, tabs, workspaceTabs, groups,
     openTab, closeTab, selectTab,
     refreshTab, stopLoading,
     navigateActiveTab,
@@ -28,6 +28,8 @@ export default function Toolbar() {
     toggleMuteTab, openDevTools,
     reorderTabs, updateGroup,
   } = useTabs();
+
+  const visibleTabs = workspaceTabs && workspaceTabs.length > 0 ? workspaceTabs : tabs;
 
   const [inputValue, setInputValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -223,7 +225,8 @@ export default function Toolbar() {
         {/* Left: Scrollable tab strip with drag-and-drop reordering & tab groups */}
         <div className="flex items-center gap-1.5 min-w-0 app-no-drag">
           <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar max-w-[380px] py-1">
-            {tabs.map((tab, idx) => {
+            {visibleTabs.map((tab) => {
+              const idx = tabs.findIndex((t) => t.id === tab.id);
               const isActive = tab.id === activeTabId;
               const group = tab.groupId ? groupMap.get(tab.groupId) : null;
               const showGroupPill = group && !renderedGroups.has(group.id);
@@ -423,13 +426,22 @@ export default function Toolbar() {
 
           <div className="w-px h-4 bg-[var(--border-color)] mx-1.5" />
 
-          <button
-            onClick={handleOpenProfileMenu}
-            title={`Profile: ${activeProfile?.name || 'Default'}`}
-            className="w-7.5 h-7.5 rounded-full bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] border border-[var(--border-color)] flex items-center justify-center text-xs font-semibold text-[var(--text-primary)] transition-all active:scale-90 p-1"
-          >
-            {activeProfile?.avatar || '👤'}
-          </button>
+          {isPrivate ? (
+            <span
+              title="Private Window — No browsing history, cookies, or site data are saved"
+              className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 select-none"
+            >
+              🕶️ Private
+            </span>
+          ) : (
+            <button
+              onClick={handleOpenProfileMenu}
+              title={`Profile: ${activeProfile?.name || 'Personal'} (Click to switch or open Private Window)`}
+              className="w-7.5 h-7.5 rounded-full bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] border border-[var(--border-color)] flex items-center justify-center text-xs font-semibold text-[var(--text-primary)] transition-all active:scale-90 p-1"
+            >
+              {activeProfile?.avatar || '👤'}
+            </button>
+          )}
 
           <WindowControls />
         </div>

@@ -61,6 +61,7 @@ export function BrowserProvider({ children }) {
   const [workspaces, setWorkspaces] = useState(DEFAULT_WORKSPACES);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState('w-study');
   const [profiles, setProfiles] = useState(profilesData);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [downloads, setDownloads] = useState([]);
   const [history, setHistory] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
@@ -73,15 +74,25 @@ export function BrowserProvider({ children }) {
   const activeProfile = profiles.find((p) => p.isActive) || profiles[0];
   const currentTheme = themes.find((t) => t.id === settings.theme) || themes[0];
 
-  // Hydrate all browser data from SQLite on startup
+  // Hydrate all browser data from SQLite & ProfileManager on startup
   const refreshFromDb = useCallback(async () => {
     if (!isElectronData) return;
     try {
-      const data = await window.lumen.data.hydrate();
+      const [data, profileList, winState] = await Promise.all([
+        window.lumen.data.hydrate(),
+        window.lumen.profiles?.list ? window.lumen.profiles.list() : Promise.resolve(null),
+        window.lumen.window?.getState ? window.lumen.window.getState() : Promise.resolve(null),
+      ]);
       setSettings({ ...DEFAULT_SETTINGS, ...(data.preferences || {}) });
       if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
         setWorkspaces(data.workspaces);
         setActiveWorkspaceId(data.activeWorkspaceId || data.workspaces[0].id);
+      }
+      if (Array.isArray(profileList) && profileList.length > 0) {
+        setProfiles(profileList);
+      }
+      if (winState) {
+        setIsPrivate(Boolean(winState.isPrivate));
       }
       setBookmarks(data.bookmarks || []);
       setBookmarkFolders(data.folders || ['General', 'Pinned']);
@@ -98,6 +109,14 @@ export function BrowserProvider({ children }) {
 
   useEffect(() => {
     void refreshFromDb();
+  }, [refreshFromDb]);
+
+  // Re-hydrate automatically whenever the active profile switches in Main Process
+  useEffect(() => {
+    if (!window.lumen?.profiles?.onChanged) return;
+    return window.lumen.profiles.onChanged(() => {
+      void refreshFromDb();
+    });
   }, [refreshFromDb]);
 
   // Apply theme CSS tokens dynamically
@@ -359,8 +378,38 @@ export function BrowserProvider({ children }) {
 
   // Downloads & Profiles
   const removeDownload = useCallback((id) => setDownloads((prev) => prev.filter((dl) => dl.id !== id)), []);
-  const changeProfile = useCallback((profileId) => {
-    setProfiles((prev) => prev.map((p) => ({ ...p, isActive: p.id === profileId })));
+
+  const changeProfile = useCallback(
+    async (profileId) => {
+      if (isPrivate) return;
+      if (window.lumen?.profiles?.switch) {
+        await window.lumen.profiles.switch(profileId);
+        await refreshFromDb();
+        return;
+      }
+      setProfiles((prev) => prev.map((p) => ({ ...p, isActive: p.id === profileId })));
+    },
+    [isPrivate, refreshFromDb]
+  );
+
+  const createProfile = useCallback(
+    async (name, avatar, color) => {
+      if (!window.lumen?.profiles?.create) return null;
+      const created = await window.lumen.profiles.create(name, avatar, color);
+      setProfiles(await window.lumen.profiles.list());
+      return created;
+    },
+    []
+  );
+
+  const deleteProfile = useCallback(async (profileId) => {
+    if (!window.lumen?.profiles?.delete) return;
+    setProfiles(await window.lumen.profiles.delete(profileId));
+  }, []);
+
+  const openPrivateWindow = useCallback(async () => {
+    if (!window.lumen?.profiles?.openPrivateWindow) return;
+    await window.lumen.profiles.openPrivateWindow();
   }, []);
 
   // Tasks (persisted to SQLite)
@@ -469,7 +518,11 @@ export function BrowserProvider({ children }) {
         switchWorkspace,
         profiles,
         activeProfile,
+        isPrivate,
         changeProfile,
+        createProfile,
+        deleteProfile,
+        openPrivateWindow,
         downloads,
         removeDownload,
         history,

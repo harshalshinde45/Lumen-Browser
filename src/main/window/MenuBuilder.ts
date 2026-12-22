@@ -1,12 +1,13 @@
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
-import type { ProfileMenuItem, ShortcutAction } from '@shared/types';
+import type { ProfileMenuItem, ShortcutAction, WorkspaceItem } from '@shared/types';
 import type { TabManager } from '../engine/TabManager';
 
 export interface MenuCallbacks {
   getFocusedWindow: () => BrowserWindow | null;
   getTabManager: (win: BrowserWindow) => TabManager | undefined;
   createWindow: () => BrowserWindow;
+  createPrivateWindow: () => BrowserWindow;
 }
 
 function sendShortcut(win: BrowserWindow | null, action: ShortcutAction): void {
@@ -64,6 +65,13 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
           accelerator: 'CmdOrCtrl+N',
           click: () => {
             callbacks.createWindow();
+          },
+        },
+        {
+          label: 'New Private Window',
+          accelerator: 'CmdOrCtrl+Shift+N',
+          click: () => {
+            callbacks.createPrivateWindow();
           },
         },
         {
@@ -215,7 +223,8 @@ export function buildApplicationMenu(callbacks: MenuCallbacks): void {
 export function showNativeTabContextMenu(
   win: BrowserWindow,
   tabManager: TabManager,
-  tabId: string
+  tabId: string,
+  workspaces: WorkspaceItem[] = []
 ): void {
   const snap = tabManager.getSnapshot();
   const tab = snap.tabs.find((t) => t.id === tabId);
@@ -251,6 +260,13 @@ export function showNativeTabContextMenu(
       : []),
   ];
 
+  const workspaceSubmenu: MenuItemConstructorOptions[] = workspaces.map((ws) => ({
+    label: ws.label,
+    type: 'radio' as const,
+    checked: tab.workspaceId === ws.id,
+    click: () => tabManager.moveTabToWorkspace(tabId, ws.id),
+  }));
+
   const menu = Menu.buildFromTemplate([
     {
       label: 'Reload',
@@ -281,6 +297,14 @@ export function showNativeTabContextMenu(
       enabled: !tab.isPinned,
       submenu: groupSubmenu,
     },
+    ...(workspaceSubmenu.length > 0
+      ? [
+          {
+            label: 'Move to Workspace',
+            submenu: workspaceSubmenu,
+          },
+        ]
+      : []),
     { type: 'separator' },
     {
       label: 'Close Other Tabs',
@@ -309,12 +333,13 @@ export function showNativeTabContextMenu(
 
 export function showNativeProfileMenu(
   win: BrowserWindow,
-  profiles: ProfileMenuItem[]
+  profiles: ProfileMenuItem[],
+  onNewPrivateWindow?: () => void
 ): Promise<string | null> {
   return new Promise((resolve) => {
     let resolved = false;
-    const menu = Menu.buildFromTemplate(
-      profiles.map((p) => ({
+    const menu = Menu.buildFromTemplate([
+      ...profiles.map((p) => ({
         label: `${p.avatar ? `${p.avatar}  ` : ''}${p.name}`,
         type: 'radio' as const,
         checked: p.isActive,
@@ -322,8 +347,17 @@ export function showNativeProfileMenu(
           resolved = true;
           resolve(p.id);
         },
-      }))
-    );
+      })),
+      { type: 'separator' },
+      {
+        label: '🕶️  New Private Window',
+        click: () => {
+          resolved = true;
+          onNewPrivateWindow?.();
+          resolve(null);
+        },
+      },
+    ]);
 
     menu.popup({
       window: win,

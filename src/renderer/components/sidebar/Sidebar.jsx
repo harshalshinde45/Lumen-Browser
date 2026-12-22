@@ -20,7 +20,12 @@ export default function Sidebar() {
     bookmarks, addBookmark, toggleBookmarkPin,
     downloads,
   } = useContext(BrowserContext);
-  const { activeTab, navigateActiveTab, tabs, groups, closeTab, selectTab, openTab, activeTabId, reorderTabs } = useTabs();
+  const {
+    activeTab, navigateActiveTab, tabs, workspaceTabs, groups,
+    closeTab, selectTab, openTab, activeTabId, reorderTabs, setWorkspace,
+  } = useTabs();
+
+  const visibleTabs = workspaceTabs && workspaceTabs.length > 0 ? workspaceTabs : tabs;
 
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [isAddingWorkspace, setIsAddingWorkspace] = useState(false);
@@ -35,9 +40,18 @@ export default function Sidebar() {
   const pinnedBookmarks = bookmarks.filter((b) => b.isPinned).slice(0, 6);
   const activeDownloads = downloads.filter((d) => d.status === 'active');
 
-  const handleAddWorkspace = () => {
+  const handleSwitchWorkspace = async (wsId) => {
+    switchWorkspace(wsId);
+    const snap = await setWorkspace(wsId);
+    if (snap) {
+      const nextActive = snap.tabs.find((t) => t.id === snap.activeTabId);
+      setActiveSidebarId(isInternalUrl(nextActive?.url) ? 'home' : null);
+    }
+  };
+
+  const handleAddWorkspace = async () => {
     if (newWorkspaceName.trim()) {
-      addWorkspace(newWorkspaceName.trim());
+      await addWorkspace(newWorkspaceName.trim());
       setNewWorkspaceName('');
       setIsAddingWorkspace(false);
     }
@@ -202,7 +216,7 @@ export default function Sidebar() {
             return (
               <div
                 key={ws.id}
-                onClick={() => switchWorkspace(ws.id)}
+                onClick={() => handleSwitchWorkspace(ws.id)}
                 className={`w-full flex items-center px-3 py-2 rounded-lg text-[11px] font-medium transition-colors cursor-default group ${inactiveItemClass}`}
                 style={isActiveWs ? getActiveStyle() : { borderLeft: '2px solid transparent' }}
                 title={isCollapsed ? ws.label : undefined}
@@ -264,7 +278,9 @@ export default function Sidebar() {
         {/* Tabs */}
         {renderSectionHeader('Tabs', !isCollapsed, () => { openTab(settings.homepage || 'lumen://newtab', 'New Tab'); setActiveSidebarId('home'); })}
         <div className="space-y-0.5">
-          {tabs.map((tab, idx) => (
+          {visibleTabs.map((tab) => {
+            const idx = tabs.findIndex((t) => t.id === tab.id);
+            return (
             <div
               key={tab.id}
               draggable
@@ -310,7 +326,7 @@ export default function Sidebar() {
                   </span>
                 )}
               </div>
-              {!isCollapsed && tabs.length > 1 && (
+              {!isCollapsed && visibleTabs.length > 1 && (
                 <button
                   onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
                   className="opacity-0 group-hover:opacity-100 hover:text-red-400 transition-opacity shrink-0 p-0.5"
@@ -319,7 +335,8 @@ export default function Sidebar() {
                 </button>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

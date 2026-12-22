@@ -31,6 +31,7 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
   const [tabs, setTabs] = useState(FALLBACK_TABS);
   const [groups, setGroups] = useState([]);
   const [activeTabId, setActiveTabId] = useState('tab-home');
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState('w-study');
   const [canRestoreTab, setCanRestoreTab] = useState(false);
 
   const historyCallbackRef = useRef(onHistoryVisit);
@@ -43,6 +44,7 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
     setTabs(snapshot.tabs);
     setGroups(Array.isArray(snapshot.groups) ? snapshot.groups : []);
     setActiveTabId(snapshot.activeTabId);
+    if (snapshot.activeWorkspaceId) setActiveWorkspaceId(snapshot.activeWorkspaceId);
     setCanRestoreTab(Boolean(snapshot.canRestoreTab));
   }, []);
 
@@ -92,12 +94,19 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
     applySnapshot(await window.lumen.tabs.select(id));
   }, [isElectron, applySnapshot]);
 
-  const openTab = useCallback(async (url = INTERNAL_NEWTAB_URL, title = 'New Tab', isPinned = false, workspaceId = 'w-study', groupId = null) => {
+  const openTab = useCallback(async (url = INTERNAL_NEWTAB_URL, title = 'New Tab', isPinned = false, workspaceId, groupId = null) => {
     if (!isElectron) return null;
-    const snap = await window.lumen.tabs.create({ url, title, isPinned, workspaceId, groupId, activate: true });
+    const snap = await window.lumen.tabs.create({
+      url,
+      title,
+      isPinned,
+      workspaceId: workspaceId || activeWorkspaceId,
+      groupId,
+      activate: true,
+    });
     applySnapshot(snap);
     return snap.activeTabId;
-  }, [isElectron, applySnapshot]);
+  }, [isElectron, activeWorkspaceId, applySnapshot]);
 
   const closeTab = useCallback(async (id) => {
     if (!isElectron) return;
@@ -211,6 +220,24 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
     void window.lumen.tabs.openDevTools(tabId);
   }, [isElectron]);
 
+  const setWorkspace = useCallback(async (workspaceId) => {
+    if (!isElectron) {
+      setActiveWorkspaceId(workspaceId);
+      return null;
+    }
+    const snap = await window.lumen.tabs.setWorkspace(workspaceId);
+    applySnapshot(snap);
+    return snap;
+  }, [isElectron, applySnapshot]);
+
+  const moveTabToWorkspace = useCallback(async (tabId, workspaceId) => {
+    if (!isElectron) return null;
+    const snap = await window.lumen.tabs.moveToWorkspace(tabId, workspaceId);
+    applySnapshot(snap);
+    return snap;
+  }, [isElectron, applySnapshot]);
+
+  const workspaceTabs = tabs.filter((t) => t.workspaceId === activeWorkspaceId);
   const canGoBack = Boolean(activeTab?.canGoBack);
   const canGoForward = Boolean(activeTab?.canGoForward);
 
@@ -219,6 +246,10 @@ export function TabsProvider({ children, settings, onHistoryVisit }) {
       value={{
         isElectron,
         tabs,
+        workspaceTabs,
+        activeWorkspaceId,
+        setWorkspace,
+        moveTabToWorkspace,
         groups,
         activeTab,
         activeTabId,

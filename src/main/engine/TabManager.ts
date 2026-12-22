@@ -38,6 +38,8 @@ export interface TabManagerOptions {
   sessionStore?: SessionStore | null;
   repository?: BrowserRepository | null;
   persistSession?: boolean;
+  isPrivate?: boolean;
+  initialWorkspaceId?: string;
   idleSuspendMs?: number;
 }
 
@@ -47,11 +49,13 @@ export class TabManager {
   private readonly sessionStore: SessionStore | null;
   private readonly repository: BrowserRepository | null;
   private readonly shouldPersistSession: boolean;
+  private readonly isPrivate: boolean;
   private readonly idleSuspendMs: number;
 
   private tabs: ManagedTab[] = [];
   private groups: TabGroup[] = [];
   private activeTabId: string = 'tab-home';
+  private activeWorkspaceId: string = 'w-study';
   private closedTabStack: PersistedClosedTab[] = [];
   private viewportBounds: ViewportBounds = { x: 0, y: 0, width: 0, height: 0 };
   private viewportVisible = true;
@@ -62,22 +66,35 @@ export class TabManager {
 
   constructor(hostWindow: BrowserWindow, options: TabManagerOptions = {}) {
     this.hostWindow = hostWindow;
-    this.partition = options.partition || 'persist:lumen-default';
+    this.partition = options.partition || 'persist:lumen-profile-default';
     this.sessionStore = options.sessionStore ?? null;
     this.repository = options.repository ?? null;
-    this.shouldPersistSession = options.persistSession ?? Boolean(this.repository || this.sessionStore);
+    this.isPrivate = Boolean(options.isPrivate);
+    this.shouldPersistSession = !this.isPrivate && (options.persistSession ?? Boolean(this.repository || this.sessionStore));
     this.idleSuspendMs = options.idleSuspendMs ?? DEFAULT_IDLE_SUSPEND_MS;
+    this.activeWorkspaceId =
+      options.initialWorkspaceId || this.repository?.listWorkspaces().activeWorkspaceId || 'w-study';
 
     const restored = this.restoreSession();
     if (!restored) {
       const initialTab: ManagedTab = {
-        state: this.createDefaultTabState('tab-home', INTERNAL_NEWTAB_URL, 'New Tab', false, 'w-study', null),
+        state: this.createDefaultTabState(
+          'tab-home',
+          INTERNAL_NEWTAB_URL,
+          'New Tab',
+          false,
+          this.activeWorkspaceId,
+          null
+        ),
         view: null,
         hasInternalOrigin: true,
         isShowingInternalOrigin: true,
       };
       this.tabs.push(initialTab);
       this.activeTabId = initialTab.state.id;
+    } else {
+      const active = this.tabs.find((t) => t.state.id === this.activeTabId);
+      if (active) this.activeWorkspaceId = active.state.workspaceId;
     }
 
     // Periodically suspend idle inactive tabs to keep RAM low
@@ -204,8 +221,57 @@ export class TabManager {
       tabs: this.tabs.map((t) => ({ ...t.state })),
       groups: this.groups.map((g) => ({ ...g })),
       activeTabId: this.activeTabId,
+      activeWorkspaceId: this.activeWorkspaceId,
       canRestoreTab: this.closedTabStack.length > 0,
     };
+  }
+
+  public getPartition(): string {
+    return this.partition;
+  }
+
+  public setActiveWorkspace(workspaceId: string): TabsSnapshot {
+    this.activeWorkspaceId = workspaceId;
+    if (!this.isPrivate) {
+      this.repository?.setActiveWorkspace(workspaceId);
+    }
+
+    const wsTabs = this.tabs.filter((t) => t.state.workspaceId === workspaceId);
+    if (wsTabs.length > 0) {
+      // Pick the most recently active tab in this workspace
+      const sorted = [...wsTabs].sort((a, b) => b.state.lastActiveAt - a.state.lastActiveAt);
+      const target = sorted[0];
+      this.activeTabId = target.state.id;
+      target.state.lastActiveAt = Date.now();
+      if (target.state.isSuspended && !isInternalUrl(target.state.url)) {
+        this.wakeTab(target);
+      }
+    } else {
+      // Create a clean New Tab inside this workspace automatically
+      return this.createTab({ url: INTERNAL_NEWTAB_URL, title: 'New Tab', workspaceId, activate: true });
+    }
+
+    this.syncActiveViewVisibility();
+    this.emitState(true);
+    return this.getSnapshot();
+  }
+
+  public moveTabToWorkspace(tabId: string, workspaceId: string): TabsSnapshot {
+    const managed = this.tabs.find((t) => t.state.id === tabId);
+    if (!managed) return this.getSnapshot();
+    managed.state.workspaceId = workspaceId;
+    // If moving the active tab out of current workspace, switch to another tab in current workspace if one exists
+    if (tabId === this.activeTabId && workspaceId !== this.activeWorkspaceId) {
+      const remaining = this.tabs.filter((t) => t.state.workspaceId === this.activeWorkspaceId);
+      if (remaining.length > 0) {
+        this.activeTabId = remaining[0].state.id;
+      } else {
+        this.activeWorkspaceId = workspaceId;
+      }
+    }
+    this.syncActiveViewVisibility();
+    this.emitState(true);
+    return this.getSnapshot();
   }
 
   private emitState(persist = true): void {
@@ -215,7 +281,7 @@ export class TabManager {
   }
 
   private emitHistoryVisit(tabId: string, url: string, title: string): void {
-    if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
+    if (this.isDestroyed || this.hostWindow.isDestroyed() || this.isPrivate) return;
     if (isInternalUrl(url)) return;
     const visitedAt = new Date().toISOString();
     const resolvedTitle = title || getHostnameTitle(url);
@@ -313,7 +379,9 @@ export class TabManager {
       if (this.isDestroyed || managed.isShowingInternalOrigin) return;
       if (title && title.trim()) {
         managed.state.title = title.trim();
-        this.repository?.updateLatestHistoryTitle(managed.state.url, managed.state.title);
+        if (!this.isPrivate) {
+          this.repository?.updateLatestHistoryTitle(managed.state.url, managed.state.title);
+        }
         this.emitState(true);
       }
     });
@@ -453,7 +521,7 @@ export class TabManager {
       displayTitle: 'New Tab',
     };
     const isInternal = isInternalUrl(normalized.url);
-    const workspaceId = options?.workspaceId || 'w-study';
+    const workspaceId = options?.workspaceId || this.activeWorkspaceId;
     const groupId = options?.groupId ?? null;
 
     const managed: ManagedTab = {
@@ -597,6 +665,7 @@ export class TabManager {
     if (!target) return this.getSnapshot();
 
     this.activeTabId = tabId;
+    this.activeWorkspaceId = target.state.workspaceId;
     target.state.lastActiveAt = Date.now();
 
     // Expand group if user selects a tab inside a collapsed group
@@ -820,7 +889,7 @@ export class TabManager {
     const normalized = normalizeAddressInput(rawInput, searchEngineUrl);
     if (!normalized) return this.getSnapshot();
 
-    if (normalized.isSearch) {
+    if (normalized.isSearch && !this.isPrivate) {
       this.repository?.recordSearch(rawInput.trim(), searchEngineUrl);
     }
 

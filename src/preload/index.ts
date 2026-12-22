@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
   HistoryVisitEvent,
   LumenAPI,
+  ProfileChangedEvent,
   ProfileMenuItem,
   ShortcutAction,
   TabsSnapshot,
@@ -49,8 +50,19 @@ const lumenAPI: LumenAPI = {
     setViewportVisible: (visible: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_VIEWPORT_VISIBLE, visible),
     openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.OPEN_DEVTOOLS, tabId),
+    setWorkspace: (workspaceId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SET_WORKSPACE, workspaceId),
+    moveToWorkspace: (tabId, workspaceId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TABS.MOVE_TO_WORKSPACE, tabId, workspaceId),
     onStateUpdated: (cb) => subscribe<TabsSnapshot>(IPC_CHANNELS.TABS.STATE_UPDATED, cb),
     onHistoryVisit: (cb) => subscribe<HistoryVisitEvent>(IPC_CHANNELS.TABS.HISTORY_VISIT, cb),
+  },
+  profiles: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.LIST),
+    create: (name, avatar, color) => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.CREATE, name, avatar, color),
+    switch: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.SWITCH, profileId),
+    delete: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.DELETE, profileId),
+    openPrivateWindow: () => ipcRenderer.invoke(IPC_CHANNELS.PROFILES.NEW_PRIVATE_WINDOW),
+    onChanged: (cb) => subscribe<ProfileChangedEvent>(IPC_CHANNELS.PROFILES.CHANGED, cb),
   },
   window: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.GET_STATE),

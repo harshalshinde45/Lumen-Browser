@@ -186,6 +186,55 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     tabManager.openDevTools(validateOptionalString(tabId, 'tabId', 128));
   });
 
+  ipcMain.handle(IPC_CHANNELS.TABS.SET_WORKSPACE, (event, workspaceId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.setActiveWorkspace(validateNonEmptyString(workspaceId, 'workspaceId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TABS.MOVE_TO_WORKSPACE, (event, tabId: unknown, workspaceId: unknown) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.moveTabToWorkspace(
+      validateNonEmptyString(tabId, 'tabId', 128),
+      validateNonEmptyString(workspaceId, 'workspaceId', 128)
+    );
+  });
+
+  // ── Profiles & Private Browsing IPC ───────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.PROFILES.LIST, (event) => {
+    const managed = resolveManagedWindow(event, windowManager);
+    if (managed.isPrivate) return [managed.profile];
+    return windowManager.getProfileManager().listProfiles(managed.profile.id);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROFILES.CREATE, (event, name: unknown, avatar: unknown, color: unknown) => {
+    resolveManagedWindow(event, windowManager);
+    return windowManager.getProfileManager().createProfile(
+      validateNonEmptyString(name, 'profile.name', 64),
+      validateOptionalString(avatar, 'profile.avatar', 32),
+      validateOptionalString(color, 'profile.color', 32)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROFILES.SWITCH, (event, profileId: unknown) => {
+    resolveManagedWindow(event, windowManager);
+    return windowManager.switchWindowProfile(
+      event.sender.id,
+      validateNonEmptyString(profileId, 'profileId', 128)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROFILES.DELETE, (event, profileId: unknown) => {
+    resolveManagedWindow(event, windowManager);
+    return windowManager.getProfileManager().deleteProfile(
+      validateNonEmptyString(profileId, 'profileId', 128)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROFILES.NEW_PRIVATE_WINDOW, (event) => {
+    resolveManagedWindow(event, windowManager);
+    windowManager.createMainWindow({ isPrivate: true });
+  });
+
   // ── SQLite Data & Persistence IPC ─────────────────────────────────────
   ipcMain.handle(IPC_CHANNELS.DATA.HYDRATE, (event): HydratedBrowserData => {
     const { repository } = resolveManagedWindow(event, windowManager);
@@ -397,12 +446,8 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
 
   // ── Window IPC ────────────────────────────────────────────────────────
   ipcMain.handle(IPC_CHANNELS.WINDOW.GET_STATE, (event): WindowState => {
-    const { window } = resolveManagedWindow(event, windowManager);
-    return {
-      isMaximized: window.isMaximized(),
-      isFullScreen: window.isFullScreen(),
-      platform: process.platform,
-    };
+    const managed = resolveManagedWindow(event, windowManager);
+    return windowManager.getWindowState(managed);
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.MINIMIZE, (event) => {
@@ -422,18 +467,25 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.NEW_WINDOW, (event) => {
-    resolveManagedWindow(event, windowManager);
-    windowManager.createMainWindow({ restoreSession: false });
+    const managed = resolveManagedWindow(event, windowManager);
+    windowManager.createMainWindow({ restoreSession: false, profileId: managed.profile.id });
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.SHOW_TAB_CONTEXT_MENU, (event, tabId: unknown) => {
-    const { window, tabManager } = resolveManagedWindow(event, windowManager);
-    showNativeTabContextMenu(window, tabManager, validateNonEmptyString(tabId, 'tabId', 128));
+    const { window, tabManager, repository } = resolveManagedWindow(event, windowManager);
+    showNativeTabContextMenu(
+      window,
+      tabManager,
+      validateNonEmptyString(tabId, 'tabId', 128),
+      repository.listWorkspaces().workspaces
+    );
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.SHOW_PROFILE_MENU, (event, profiles: unknown) => {
     const { window } = resolveManagedWindow(event, windowManager);
-    return showNativeProfileMenu(window, validateProfileMenuItems(profiles));
+    return showNativeProfileMenu(window, validateProfileMenuItems(profiles), () => {
+      windowManager.createMainWindow({ isPrivate: true });
+    });
   });
 
   // ── App Info IPC ──────────────────────────────────────────────────────

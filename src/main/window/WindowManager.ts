@@ -1,38 +1,60 @@
 import { app, BrowserWindow, screen } from 'electron';
 import { join } from 'path';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
-import type { WindowState } from '@shared/types';
-import { LumenDatabase } from '../data/Database';
-import { BrowserRepository } from '../data/BrowserRepository';
+import type { ProfileChangedEvent, ProfileRecord, TabsSnapshot, WindowState } from '@shared/types';
+import type { BrowserRepository } from '../data/BrowserRepository';
+import type { LumenDatabase } from '../data/Database';
 import { TabManager } from '../engine/TabManager';
+import { ProfileManager } from '../profiles/ProfileManager';
 
 export interface ManagedWindow {
   window: BrowserWindow;
   tabManager: TabManager;
   repository: BrowserRepository;
+  profile: ProfileRecord;
+  isPrivate: boolean;
+  privateDatabase?: LumenDatabase;
   isPrimary: boolean;
 }
 
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindow>();
-  private database: LumenDatabase | null = null;
-  private repository: BrowserRepository | null = null;
+  private profileManager: ProfileManager | null = null;
 
-  public getRepository(): BrowserRepository {
-    if (!this.repository) {
+  public getProfileManager(): ProfileManager {
+    if (!this.profileManager) {
       const baseDir = process.env['LUMEN_SESSION_DIR'] || app.getPath('userData');
-      const dbPath = join(baseDir, 'profiles', 'default', 'lumen.db');
-      this.database = new LumenDatabase(dbPath);
-      this.repository = new BrowserRepository(this.database.db);
+      this.profileManager = new ProfileManager(baseDir);
     }
-    return this.repository;
+    return this.profileManager;
   }
 
-  public createMainWindow(options?: { restoreSession?: boolean }): BrowserWindow {
+  public getWindowState(managed: ManagedWindow): WindowState {
+    return {
+      isMaximized: managed.window.isMaximized(),
+      isFullScreen: managed.window.isFullScreen(),
+      platform: process.platform,
+      isPrivate: managed.isPrivate,
+      profileId: managed.profile.id,
+      profileName: managed.profile.name,
+    };
+  }
+
+  public createMainWindow(options?: {
+    restoreSession?: boolean;
+    profileId?: string;
+    isPrivate?: boolean;
+  }): BrowserWindow {
     const workArea = screen.getPrimaryDisplay().workAreaSize;
     const isMac = process.platform === 'darwin';
-    const isPrimary = this.windows.size === 0;
-    const shouldRestore = options?.restoreSession ?? isPrimary;
+    const isPrivate = Boolean(options?.isPrivate);
+    const isPrimary = !isPrivate && this.windows.size === 0;
+    const shouldRestore = !isPrivate && (options?.restoreSession ?? isPrimary);
+
+    const pm = this.getProfileManager();
+    const ctx = isPrivate
+      ? pm.createPrivateContext()
+      : pm.openProfileContext(options?.profileId || pm.getActiveProfileId());
 
     const win = new BrowserWindow({
       width: Math.min(1480, workArea.width),
@@ -41,7 +63,7 @@ export class WindowManager {
       minHeight: 620,
       show: false,
       backgroundColor: '#0F0F1A',
-      title: 'Lumen Browser',
+      title: isPrivate ? 'Lumen Browser — Private' : `Lumen Browser — ${ctx.profile.name}`,
       ...(isMac
         ? {
             titleBarStyle: 'hiddenInset' as const,
@@ -60,21 +82,27 @@ export class WindowManager {
     });
 
     const webContentsId = win.webContents.id;
-    const repository = this.getRepository();
     const tabManager = new TabManager(win, {
-      repository,
+      partition: ctx.profile.partition,
+      repository: ctx.repository,
       persistSession: shouldRestore,
+      isPrivate,
     });
-    this.windows.set(webContentsId, { window: win, tabManager, repository, isPrimary });
+
+    const managed: ManagedWindow = {
+      window: win,
+      tabManager,
+      repository: ctx.repository,
+      profile: ctx.profile,
+      isPrivate,
+      privateDatabase: isPrivate ? ctx.database : undefined,
+      isPrimary,
+    };
+    this.windows.set(webContentsId, managed);
 
     const emitWindowState = () => {
       if (win.isDestroyed()) return;
-      const state: WindowState = {
-        isMaximized: win.isMaximized(),
-        isFullScreen: win.isFullScreen(),
-        platform: process.platform,
-      };
-      win.webContents.send(IPC_CHANNELS.WINDOW.STATE_UPDATED, state);
+      win.webContents.send(IPC_CHANNELS.WINDOW.STATE_UPDATED, this.getWindowState(managed));
     };
 
     win.on('maximize', emitWindowState);
@@ -87,7 +115,10 @@ export class WindowManager {
     });
 
     win.on('closed', () => {
-      tabManager.destroy();
+      managed.tabManager.destroy();
+      if (managed.privateDatabase) {
+        managed.privateDatabase.close();
+      }
       this.windows.delete(webContentsId);
     });
 
@@ -99,6 +130,58 @@ export class WindowManager {
     }
 
     return win;
+  }
+
+  /**
+   * Switches a non-private window to a genuinely different Profile:
+   * - Persists and tears down the previous profile's TabManager views
+   * - Opens the target profile's isolated SQLite database & Electron session partition
+   * - Mounts a fresh TabManager bound to the new partition & SQLite DB
+   * - Emits PROFILES.CHANGED, WINDOW.STATE_UPDATED, and TABS.STATE_UPDATED
+   */
+  public switchWindowProfile(
+    webContentsId: number,
+    profileId: string
+  ): { profile: ProfileRecord; tabs: TabsSnapshot } {
+    const managed = this.windows.get(webContentsId);
+    if (!managed) throw new Error('Window not found');
+    if (managed.isPrivate) {
+      throw new Error('Cannot switch profile inside a Private window.');
+    }
+
+    const pm = this.getProfileManager();
+    const targetProfile = pm.setActiveProfile(profileId);
+    const nextCtx = pm.openProfileContext(targetProfile.id);
+
+    // Tear down previous TabManager cleanly (persists old profile session first)
+    managed.tabManager.destroy();
+
+    const nextTabManager = new TabManager(managed.window, {
+      partition: nextCtx.profile.partition,
+      repository: nextCtx.repository,
+      persistSession: true,
+      isPrivate: false,
+    });
+
+    managed.profile = nextCtx.profile;
+    managed.repository = nextCtx.repository;
+    managed.tabManager = nextTabManager;
+
+    if (!managed.window.isDestroyed()) {
+      managed.window.setTitle(`Lumen Browser — ${nextCtx.profile.name}`);
+      const changedPayload: ProfileChangedEvent = {
+        profile: nextCtx.profile,
+        isPrivate: false,
+      };
+      managed.window.webContents.send(IPC_CHANNELS.PROFILES.CHANGED, changedPayload);
+      managed.window.webContents.send(IPC_CHANNELS.WINDOW.STATE_UPDATED, this.getWindowState(managed));
+      managed.window.webContents.send(IPC_CHANNELS.TABS.STATE_UPDATED, nextTabManager.getSnapshot());
+    }
+
+    return {
+      profile: nextCtx.profile,
+      tabs: nextTabManager.getSnapshot(),
+    };
   }
 
   public getByWebContentsId(webContentsId: number): ManagedWindow | undefined {
@@ -122,14 +205,17 @@ export class WindowManager {
 
   public persistAllSessions(): void {
     for (const managed of this.windows.values()) {
-      managed.tabManager.persistNow();
+      if (!managed.isPrivate) {
+        managed.tabManager.persistNow();
+      }
     }
   }
 
   public closeDatabases(): void {
     this.persistAllSessions();
-    this.database?.close();
-    this.database = null;
-    this.repository = null;
+    for (const managed of this.windows.values()) {
+      managed.privateDatabase?.close();
+    }
+    this.profileManager?.closeAll();
   }
 }

@@ -24,8 +24,18 @@ export const IPC_CHANNELS = {
     SET_VIEWPORT_BOUNDS: 'lumen:tabs:set-viewport-bounds',
     SET_VIEWPORT_VISIBLE: 'lumen:tabs:set-viewport-visible',
     OPEN_DEVTOOLS: 'lumen:tabs:open-devtools',
+    SET_WORKSPACE: 'lumen:tabs:set-workspace',
+    MOVE_TO_WORKSPACE: 'lumen:tabs:move-to-workspace',
     STATE_UPDATED: 'lumen:tabs:state-updated',
     HISTORY_VISIT: 'lumen:tabs:history-visit',
+  },
+  PROFILES: {
+    LIST: 'lumen:profiles:list',
+    CREATE: 'lumen:profiles:create',
+    SWITCH: 'lumen:profiles:switch',
+    DELETE: 'lumen:profiles:delete',
+    NEW_PRIVATE_WINDOW: 'lumen:profiles:new-private-window',
+    CHANGED: 'lumen:profiles:changed',
   },
   WINDOW: {
     GET_STATE: 'lumen:window:get-state',
