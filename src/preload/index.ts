@@ -162,6 +162,7 @@ const lumenAPI: LumenAPI = {
     saveTasks: (items) => ipcRenderer.invoke(IPC_CHANNELS.DATA.TASKS_SAVE, items),
     saveNotes: (items) => ipcRenderer.invoke(IPC_CHANNELS.DATA.NOTES_SAVE, items),
     clearBrowsingData: (options) => ipcRenderer.invoke(IPC_CHANNELS.DATA.CLEAR_BROWSING_DATA, options),
+    onChanged: (cb) => subscribe<string>(IPC_CHANNELS.DATA.CHANGED, cb),
   },
   spaces: {
     getCanvas: (spaceId) => ipcRenderer.invoke(IPC_CHANNELS.SPACES.GET_CANVAS, spaceId),

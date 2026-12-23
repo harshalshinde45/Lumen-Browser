@@ -518,18 +518,30 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     return repository.listHistory({ query, dateFilter, limit });
   });
 
+  const notifyProfileSiblings = (managed: ManagedWindow, scope: string): void => {
+    if (managed.isPrivate) return;
+    windowManager.broadcastToProfile(
+      managed.profile.id,
+      IPC_CHANNELS.DATA.CHANGED,
+      scope,
+      managed.window.webContents.id
+    );
+  };
+
   ipcMain.handle(IPC_CHANNELS.DATA.HISTORY_REMOVE, (event, id: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.removeHistoryEntry(validateNonEmptyString(id, 'history.id', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.removeHistoryEntry(validateNonEmptyString(id, 'history.id', 128));
+    notifyProfileSiblings(managed, 'history');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.HISTORY_CLEAR, (event, range: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     const safeRange =
       typeof range === 'string' && VALID_CLEAR_RANGES.has(range)
         ? (range as 'all' | 'hour' | 'day' | 'week')
         : 'all';
-    repository.clearHistory(safeRange);
+    managed.repository.clearHistory(safeRange);
+    notifyProfileSiblings(managed, 'history');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.SEARCH_HISTORY_LIST, (event, limit: unknown) => {
@@ -548,38 +560,44 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_ADD, (event, input: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!input || typeof input !== 'object') throw new Error('Invalid bookmark payload');
     const raw = input as Record<string, unknown>;
-    return repository.addBookmark({
+    const created = managed.repository.addBookmark({
       url: validateNonEmptyString(raw.url, 'bookmark.url', 4096),
       title: validateNonEmptyString(raw.title, 'bookmark.title', 512),
       folder: validateOptionalString(raw.folder, 'bookmark.folder', 128),
       favicon: validateOptionalString(raw.favicon, 'bookmark.favicon', 2048),
       isPinned: raw.isPinned === undefined ? false : validateBoolean(raw.isPinned, 'bookmark.isPinned'),
     });
+    notifyProfileSiblings(managed, 'bookmarks');
+    return created;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_UPDATE, (event, id: unknown, updates: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!updates || typeof updates !== 'object') throw new Error('Invalid bookmark updates');
     const raw = updates as Record<string, unknown>;
-    return repository.updateBookmark(validateNonEmptyString(id, 'bookmark.id', 128), {
+    const updated = managed.repository.updateBookmark(validateNonEmptyString(id, 'bookmark.id', 128), {
       title: validateOptionalString(raw.title, 'bookmark.title', 512),
       url: validateOptionalString(raw.url, 'bookmark.url', 4096),
       folder: validateOptionalString(raw.folder, 'bookmark.folder', 128),
       isPinned: raw.isPinned === undefined ? undefined : validateBoolean(raw.isPinned, 'bookmark.isPinned'),
     });
+    notifyProfileSiblings(managed, 'bookmarks');
+    return updated;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_TOGGLE_PIN, (event, id: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.toggleBookmarkPin(validateNonEmptyString(id, 'bookmark.id', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.toggleBookmarkPin(validateNonEmptyString(id, 'bookmark.id', 128));
+    notifyProfileSiblings(managed, 'bookmarks');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_REMOVE, (event, id: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.removeBookmark(validateNonEmptyString(id, 'bookmark.id', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.removeBookmark(validateNonEmptyString(id, 'bookmark.id', 128));
+    notifyProfileSiblings(managed, 'bookmarks');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.BOOKMARKS_EXPORT, async (event) => {
@@ -620,53 +638,64 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.FOLDERS_CREATE, (event, name: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    return repository.createFolder(validateNonEmptyString(name, 'folder.name', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    const folders = managed.repository.createFolder(validateNonEmptyString(name, 'folder.name', 128));
+    notifyProfileSiblings(managed, 'bookmarks');
+    return folders;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.FOLDERS_DELETE, (event, name: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    return repository.deleteFolder(validateNonEmptyString(name, 'folder.name', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    const folders = managed.repository.deleteFolder(validateNonEmptyString(name, 'folder.name', 128));
+    notifyProfileSiblings(managed, 'bookmarks');
+    return folders;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_ADD, (event, label: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    return repository.addWorkspace(validateNonEmptyString(label, 'workspace.label', 64));
+    const managed = resolveManagedWindow(event, windowManager);
+    const ws = managed.repository.addWorkspace(validateNonEmptyString(label, 'workspace.label', 64));
+    notifyProfileSiblings(managed, 'workspaces');
+    return ws;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_RENAME, (event, id: unknown, label: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.renameWorkspace(
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.renameWorkspace(
       validateNonEmptyString(id, 'workspace.id', 128),
       validateNonEmptyString(label, 'workspace.label', 64)
     );
+    notifyProfileSiblings(managed, 'workspaces');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_DELETE, (event, id: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.deleteWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.deleteWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
+    notifyProfileSiblings(managed, 'workspaces');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_SWITCH, (event, id: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.setActiveWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.setActiveWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.PREFS_UPDATE, (event, updates: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       throw new Error('Invalid preferences payload');
     }
-    return repository.setPreferencesBulk(updates as Record<string, unknown>);
+    const next = managed.repository.setPreferencesBulk(updates as Record<string, unknown>);
+    notifyProfileSiblings(managed, 'preferences');
+    return next;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.PREFS_RESET, (event) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    repository.resetPreferences();
+    const managed = resolveManagedWindow(event, windowManager);
+    managed.repository.resetPreferences();
+    notifyProfileSiblings(managed, 'preferences');
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.SHORTCUTS_SAVE, (event, items: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!Array.isArray(items) || items.length > 200) throw new Error('Invalid shortcuts list');
     const validated: ShortcutItem[] = items.map((raw, i) => {
       if (!raw || typeof raw !== 'object') throw new Error(`Invalid shortcut at index ${i}`);
@@ -678,11 +707,13 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
         domain: typeof obj.domain === 'string' ? obj.domain.slice(0, 256) : '',
       };
     });
-    return repository.saveShortcuts(validated);
+    const saved = managed.repository.saveShortcuts(validated);
+    notifyProfileSiblings(managed, 'shortcuts');
+    return saved;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.TASKS_SAVE, (event, items: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid tasks list');
     const validated: TaskItem[] = items.map((raw, i) => {
       if (!raw || typeof raw !== 'object') throw new Error(`Invalid task at index ${i}`);
@@ -696,11 +727,13 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
         createdAt: typeof obj.createdAt === 'string' ? obj.createdAt.slice(0, 64) : new Date().toISOString(),
       };
     });
-    return repository.saveTasks(validated);
+    const saved = managed.repository.saveTasks(validated);
+    notifyProfileSiblings(managed, 'tasks');
+    return saved;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.NOTES_SAVE, (event, items: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid notes list');
     const validated: NoteItem[] = items.map((raw, i) => {
       if (!raw || typeof raw !== 'object') throw new Error(`Invalid note at index ${i}`);
@@ -713,13 +746,15 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
         updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt.slice(0, 64) : new Date().toISOString(),
       };
     });
-    return repository.saveNotes(validated);
+    const saved = managed.repository.saveNotes(validated);
+    notifyProfileSiblings(managed, 'notes');
+    return saved;
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.CLEAR_BROWSING_DATA, (event, options: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     const opts = (options && typeof options === 'object' ? options : {}) as Record<string, unknown>;
-    repository.clearBrowsingData({
+    managed.repository.clearBrowsingData({
       history: opts.history === undefined ? true : validateBoolean(opts.history, 'history'),
       searchHistory: opts.searchHistory === undefined ? true : validateBoolean(opts.searchHistory, 'searchHistory'),
       bookmarks: opts.bookmarks === undefined ? false : validateBoolean(opts.bookmarks, 'bookmarks'),
@@ -728,6 +763,7 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
           ? (opts.range as 'all' | 'hour' | 'day' | 'week')
           : 'all',
     });
+    notifyProfileSiblings(managed, 'all');
   });
 
   // ── Window IPC ────────────────────────────────────────────────────────

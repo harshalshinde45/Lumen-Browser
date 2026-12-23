@@ -130,6 +130,7 @@ export const IPC_CHANNELS = {
     TASKS_SAVE: 'lumen:data:tasks-save',
     NOTES_SAVE: 'lumen:data:notes-save',
     CLEAR_BROWSING_DATA: 'lumen:data:clear-browsing-data',
+    CHANGED: 'lumen:data:changed',
   },
   SPACES: {
     GET_CANVAS: 'lumen:spaces:get-canvas',

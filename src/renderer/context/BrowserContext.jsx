@@ -1,88 +1,17 @@
 import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
-import { SEARCH_ENGINES as SHARED_SEARCH_ENGINES, DEFAULT_SEARCH_ENGINE_URL, INTERNAL_NEWTAB_URL } from '@shared/url';
+import { SEARCH_ENGINES as SHARED_SEARCH_ENGINES } from '@shared/url';
 import { themes } from '../data/themes';
-
-const DEFAULT_PROFILES_FALLBACK = [
-  { id: 'default', name: 'Personal', avatar: '🏠', color: '#8065E8', isActive: true },
-];
+import {
+  DARK_IRIS_ACCENT,
+  LIGHT_IRIS_ACCENT,
+  DEFAULT_PROFILES_FALLBACK,
+  DEFAULT_SETTINGS,
+  DEFAULT_WORKSPACES,
+  applyThemeToDocument,
+} from '../utils/themeEngine';
 
 export const BrowserContext = createContext(null);
 export const SEARCH_ENGINES = SHARED_SEARCH_ENGINES;
-
-const DARK_IRIS_ACCENT = '#8065E8';
-const LIGHT_IRIS_ACCENT = '#5B43D6';
-
-function hexToRgb(hex) {
-  const clean = String(hex || '').replace('#', '').trim();
-  if (clean.length !== 6) return null;
-  const r = parseInt(clean.substring(0, 2), 16);
-  const g = parseInt(clean.substring(2, 4), 16);
-  const b = parseInt(clean.substring(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
-  return { r, g, b };
-}
-
-/**
- * Computes WCAG 2.1 relative luminance and returns a guaranteed high-contrast foreground (#0B0D12 or #FFFFFF).
- */
-function computeTextOnAccent(hex) {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return '#FFFFFF';
-  const toLinear = (c) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  };
-  const lum = 0.2126 * toLinear(rgb.r) + 0.7152 * toLinear(rgb.g) + 0.0722 * toLinear(rgb.b);
-  return lum > 0.36 ? '#0B0D12' : '#FFFFFF';
-}
-
-const DEFAULT_SETTINGS = {
-  theme: 'lumen-iris',
-  themeMode: 'dark',
-  darkMode: true,
-  accentColor: DARK_IRIS_ACCENT,
-  blurAmount: 0,
-  transparency: 1,
-  borderRadius: 14,
-  layoutDensity: 'comfortable',
-  sidebarWidth: 240,
-  isSidebarCollapsed: false,
-  verticalTabs: false,
-  autoSuspendMinutes: 30,
-  homepage: INTERNAL_NEWTAB_URL,
-  searchEngine: DEFAULT_SEARCH_ENGINE_URL,
-  searchEngineName: 'Google',
-  wallpaper: '',
-  animationsEnabled: true,
-  showGreeting: true,
-  showWeather: true,
-  showTasks: true,
-  showNotes: true,
-  showPomodoro: true,
-};
-
-const DEFAULT_WORKSPACES = [
-  { id: 'w-study', label: 'Study', icon: 'FileText', color: '#EAB308' },
-  { id: 'w-work', label: 'Work', icon: 'Monitor', color: '#3B82F6' },
-  { id: 'w-ent', label: 'Entertainment', icon: 'Play', color: '#EC4899' },
-  { id: 'w-shop', label: 'Shopping', icon: 'Package', color: '#F97316' },
-  { id: 'w-social', label: 'Social', icon: 'Users', color: '#06B6D4' },
-];
-
-const THEME_TOKEN_MAP = {
-  '--bg-primary': '--bg-app',
-  '--bg-secondary': '--bg-surface',
-  '--bg-card': '--bg-card',
-  '--bg-card-hover': '--bg-card-hover',
-  '--text-primary': '--text-primary',
-  '--text-secondary': '--text-secondary',
-  '--text-muted': '--text-muted',
-  '--border-color': '--border-color',
-  '--border-hover': '--border-hover',
-  '--border-accent': '--border-accent',
-  '--shadow-accent': '--shadow-accent',
-  '--accent-hover': '--accent-hover',
-};
 
 export function BrowserProvider({ children }) {
   const isElectronData = typeof window !== 'undefined' && Boolean(window.lumen?.data);
@@ -165,6 +94,14 @@ export function BrowserProvider({ children }) {
     });
   }, [refreshFromDb]);
 
+  // Live-sync bookmarks, history, workspaces, and preferences across sibling windows on the same profile
+  useEffect(() => {
+    if (!window.lumen?.data?.onChanged) return;
+    return window.lumen.data.onChanged(() => {
+      void refreshFromDb();
+    });
+  }, [refreshFromDb]);
+
   // Subscribe to real-time Electron download updates
   useEffect(() => {
     if (!window.lumen?.downloads?.onUpdated) return;
@@ -183,68 +120,7 @@ export function BrowserProvider({ children }) {
 
   // Apply Lumen Iris semantic CSS tokens dynamically
   useEffect(() => {
-    const applyTheme = () => {
-      const mode = settings.themeMode || (settings.darkMode ? 'dark' : 'light');
-      let resolved = mode;
-      if (mode === 'system') {
-        resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      }
-      const root = document.documentElement;
-      root.setAttribute('data-theme', resolved);
-      root.setAttribute('data-reduced-motion', settings.animationsEnabled === false ? 'true' : 'false');
-
-      Object.values(THEME_TOKEN_MAP).forEach((cssVar) => root.style.removeProperty(cssVar));
-
-      const preset = themes.find((t) => t.id === settings.theme);
-      if (preset && ((resolved === 'dark' && preset.isDark) || (resolved === 'light' && !preset.isDark))) {
-        Object.entries(THEME_TOKEN_MAP).forEach(([srcKey, destVar]) => {
-          if (preset.variables?.[srcKey]) {
-            root.style.setProperty(destVar, preset.variables[srcKey]);
-          }
-        });
-      }
-
-      // Wire optional blur, radius, and surface opacity directly to real CSS tokens
-      const blurPx = Math.max(0, Math.min(24, Number(settings.blurAmount ?? 0)));
-      root.style.setProperty('--surface-blur', `${blurPx}px`);
-      root.style.setProperty('--glass-blur', `${blurPx}px`);
-
-      const radiusLg = Math.max(4, Math.min(22, Number(settings.borderRadius ?? 14)));
-      root.style.setProperty('--radius-lg', `${radiusLg}px`);
-      root.style.setProperty('--radius-md', `${Math.max(4, Math.round(radiusLg * 0.72))}px`);
-      root.style.setProperty('--radius-sm', `${Math.max(3, Math.round(radiusLg * 0.45))}px`);
-
-      // Legacy saved transparency (0..0.3) gracefully normalized to solid 1.0 unless in 0.6..1.0 range
-      const rawOpacity = Number(settings.transparency ?? 1);
-      const cardAlpha = rawOpacity >= 0.6 && rawOpacity <= 1 ? rawOpacity : 1;
-      root.style.setProperty('--surface-card-alpha', String(cardAlpha));
-      if (cardAlpha < 0.99) {
-        const baseCardHex =
-          (preset && ((resolved === 'dark' && preset.isDark) || (resolved === 'light' && !preset.isDark))
-            ? preset.variables?.['--bg-card']
-            : null) || (resolved === 'dark' ? '#171B26' : '#FFFFFF');
-        const cardRgb = hexToRgb(baseCardHex);
-        if (cardRgb) {
-          root.style.setProperty('--bg-card', `rgba(${cardRgb.r}, ${cardRgb.g}, ${cardRgb.b}, ${cardAlpha})`);
-        }
-      }
-
-      // Accent resolution: auto-adapt official Iris accent between Dark (#8065E8) & Light (#5B43D6)
-      let activeAccent = settings.accentColor || (resolved === 'dark' ? DARK_IRIS_ACCENT : LIGHT_IRIS_ACCENT);
-      if (resolved === 'light' && activeAccent.toUpperCase() === DARK_IRIS_ACCENT) {
-        activeAccent = LIGHT_IRIS_ACCENT;
-      } else if (resolved === 'dark' && activeAccent.toUpperCase() === LIGHT_IRIS_ACCENT) {
-        activeAccent = DARK_IRIS_ACCENT;
-      }
-
-      root.style.setProperty('--accent', activeAccent);
-      root.style.setProperty('--text-on-accent', computeTextOnAccent(activeAccent));
-      const rgb = hexToRgb(activeAccent);
-      if (rgb) {
-        root.style.setProperty('--accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
-      }
-    };
-
+    const applyTheme = () => applyThemeToDocument(settings);
     applyTheme();
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = () => {

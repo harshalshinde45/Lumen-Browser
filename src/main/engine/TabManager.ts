@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, Menu, WebContentsView, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, dialog, WebContentsView } from 'electron';
 import { writeFileSync } from 'fs';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
@@ -25,6 +25,8 @@ import type { PersistedClosedTab, PersistedSession, SessionStore } from './Sessi
 import type { BrowserRepository } from '../data/BrowserRepository';
 import { collectResourceMetrics } from './ProcessMetricsService';
 import { extractReaderArticleFromContents } from './SmartReaderExtractor';
+import { clampSplitRatio, computeSplitBounds } from './SplitViewLayout';
+import { showWebContentsContextMenu } from './WebContentsContextMenu';
 
 interface ManagedTab {
   state: TabState;
@@ -461,62 +463,20 @@ export class TabManager {
     // Native right-click Web Content Context Menu
     wc.on('context-menu', (_event, params) => {
       if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
-      const items: MenuItemConstructorOptions[] = [
-        { label: 'Back', enabled: managed.state.canGoBack, click: () => this.goBack(tabId) },
-        { label: 'Forward', enabled: managed.state.canGoForward, click: () => this.goForward(tabId) },
-        { label: 'Reload', click: () => this.reload(tabId) },
-        { type: 'separator' },
-      ];
-
-      if (params.linkURL && isSafeNavigationUrl(params.linkURL)) {
-        items.push(
-          {
-            label: 'Open Link in New Tab',
-            click: () => this.createTab({ url: params.linkURL, activate: true, workspaceId: managed.state.workspaceId }),
-          },
-          {
-            label: 'Copy Link Address',
-            click: () => clipboard.writeText(params.linkURL),
-          },
-          { type: 'separator' }
-        );
-      }
-
-      if (params.mediaType === 'image' && params.srcURL && isSafeNavigationUrl(params.srcURL)) {
-        items.push(
-          {
-            label: 'Save Image As...',
-            click: () => wc.downloadURL(params.srcURL),
-          },
-          {
-            label: 'Copy Image Address',
-            click: () => clipboard.writeText(params.srcURL),
-          },
-          { type: 'separator' }
-        );
-      }
-
-      if (params.selectionText) {
-        items.push({ role: 'copy' });
-      }
-      if (params.isEditable) {
-        items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
-      }
-
-      items.push(
-        { label: 'Print...', click: () => this.print(tabId) },
-        { label: 'Save Page as PDF...', click: () => { void this.savePdf(tabId); } },
-        { label: 'View Page Source', click: () => this.viewSource(tabId) },
-        { type: 'separator' },
-        {
-          label: 'Inspect Element',
-          click: () => {
-            wc.inspectElement(params.x, params.y);
-          },
-        }
-      );
-
-      Menu.buildFromTemplate(items).popup({ window: this.hostWindow });
+      showWebContentsContextMenu(this.hostWindow, wc, params, {
+        canGoBack: managed.state.canGoBack,
+        canGoForward: managed.state.canGoForward,
+        goBack: () => this.goBack(tabId),
+        goForward: () => this.goForward(tabId),
+        reload: () => this.reload(tabId),
+        openLinkInNewTab: (url) =>
+          this.createTab({ url, activate: true, workspaceId: managed.state.workspaceId }),
+        print: () => this.print(tabId),
+        savePdf: () => {
+          void this.savePdf(tabId);
+        },
+        viewSource: () => this.viewSource(tabId),
+      });
     });
 
     return view;
@@ -599,21 +559,7 @@ export class TabManager {
       this.canRenderView(splitManaged);
 
     if (splitActive && activeManaged?.view && splitManaged?.view) {
-      const gap = 4;
-      const leftWidth = Math.max(200, Math.floor((this.viewportBounds.width - gap) * this.splitRatio));
-      const rightWidth = Math.max(200, this.viewportBounds.width - leftWidth - gap);
-      const leftBounds: ViewportBounds = {
-        x: this.viewportBounds.x,
-        y: this.viewportBounds.y,
-        width: leftWidth,
-        height: this.viewportBounds.height,
-      };
-      const rightBounds: ViewportBounds = {
-        x: this.viewportBounds.x + leftWidth + gap,
-        y: this.viewportBounds.y,
-        width: rightWidth,
-        height: this.viewportBounds.height,
-      };
+      const { leftBounds, rightBounds } = computeSplitBounds(this.viewportBounds, this.splitRatio);
       this.lastLeftBounds = leftBounds;
       this.lastRightBounds = rightBounds;
 
@@ -1337,7 +1283,7 @@ export class TabManager {
   }
 
   public setSplitRatio(ratio: number): TabsSnapshot {
-    this.splitRatio = Math.min(0.75, Math.max(0.25, Math.round(ratio * 100) / 100));
+    this.splitRatio = clampSplitRatio(ratio);
     this.syncActiveViewVisibility();
     this.emitState(false);
     return this.getSnapshot();

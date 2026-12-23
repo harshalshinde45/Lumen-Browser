@@ -259,6 +259,25 @@ export class WindowManager {
       .filter((w) => !w.isDestroyed());
   }
 
+  /**
+   * Broadcasts an IPC event to all non-private sibling windows sharing a profileId
+   * so bookmarks, history, workspaces, and preferences stay live-synchronized across windows.
+   */
+  public broadcastToProfile(
+    profileId: string,
+    channel: string,
+    payload?: unknown,
+    excludeWebContentsId?: number
+  ): void {
+    for (const [wcId, managed] of this.windows.entries()) {
+      if (managed.isPrivate) continue;
+      if (managed.profile.id !== profileId) continue;
+      if (excludeWebContentsId !== undefined && wcId === excludeWebContentsId) continue;
+      if (managed.window.isDestroyed()) continue;
+      managed.window.webContents.send(channel, payload);
+    }
+  }
+
   public persistAllSessions(): void {
     for (const managed of this.windows.values()) {
       if (!managed.isPrivate) {

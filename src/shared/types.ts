@@ -502,6 +502,7 @@ export interface LumenAPI {
     saveTasks: (items: TaskItem[]) => Promise<TaskItem[]>;
     saveNotes: (items: NoteItem[]) => Promise<NoteItem[]>;
     clearBrowsingData: (options: { history?: boolean; searchHistory?: boolean; bookmarks?: boolean; range?: 'all' | 'hour' | 'day' | 'week' }) => Promise<void>;
+    onChanged: (callback: (scope: string) => void) => () => void;
   };
   spaces: {
     getCanvas: (spaceId: string) => Promise<SpaceCanvasData>;
