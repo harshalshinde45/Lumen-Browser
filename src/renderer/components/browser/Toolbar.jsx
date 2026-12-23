@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef, useCallback } from 'rea
 import {
   ArrowLeft, ArrowRight, RotateCw, X, Lock, Unlock, Search, Star,
   SlidersHorizontal, Square, Download, ChevronUp, ChevronDown, Shield, Puzzle,
-  Columns2, EyeOff, Eye, BookOpen, Command, ArrowLeftRight, MoreHorizontal, PanelLeft
+  Columns2, EyeOff, Eye, BookOpen, Command, ArrowLeftRight, MoreHorizontal, PanelLeft, PanelRight
 } from 'lucide-react';
 import { isInternalUrl, normalizeAddressInput, resolveInternalPanelId } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -19,6 +19,8 @@ export default function Toolbar({
   isReaderOpen = false,
   onOpenCommandPalette,
   onOpenSiteInfo,
+  isRightPanelOpen = false,
+  onToggleRightPanel,
   platform = 'darwin',
 }) {
   const {
@@ -258,7 +260,7 @@ export default function Toolbar({
   );
 
   return (
-    <header className="relative flex flex-col shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-color)]">
+    <header className="relative flex flex-col shrink-0 aurora-chrome border-b border-[var(--border-color)]">
       {/* Layer A: Dedicated Horizontal Tab Bar (hidden in Vertical Tabs & Focus Mode) */}
       {showHorizontalTabBar && <TabBar onOpenCommandPalette={onOpenCommandPalette} />}
 
@@ -302,10 +304,10 @@ export default function Toolbar({
           className="flex-1 min-w-[200px] max-w-[760px] mx-auto relative app-no-drag"
         >
           <div
-            className={`flex items-center w-full h-8 rounded-[var(--radius-md)] px-2.5 transition-all border ${
+            className={`flex items-center w-full h-[34px] rounded-[var(--radius-md)] px-2.5 transition-all duration-150 border shadow-[var(--glass-highlight)] ${
               isFocused
-                ? 'bg-[var(--bg-input-focus)] border-[var(--accent)] ring-2 ring-[var(--accent)]/15'
-                : 'bg-[var(--bg-input)] border-[var(--border-color)] hover:border-[var(--border-hover)]'
+                ? 'bg-[var(--bg-input-focus)] border-[var(--accent)] shadow-[var(--shadow-accent)]'
+                : 'bg-[var(--bg-input)] border-[var(--border-color)] hover:border-[var(--border-hover)] hover:bg-[var(--glass-bg-hover)]'
             }`}
           >
             {hasUrl && !activePanelUrl ? (
@@ -506,6 +508,23 @@ export default function Toolbar({
                 <Puzzle size={15} />
               </button>
 
+              {onToggleRightPanel && (
+                <button
+                  type="button"
+                  onClick={onToggleRightPanel}
+                  aria-label="Toggle Side Panel"
+                  aria-pressed={isRightPanelOpen}
+                  title="Contextual Side Panel (Reading List, Notes, Activity, Page Tools)"
+                  className={`hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-all active:scale-[0.96] ${
+                    isRightPanelOpen
+                      ? 'aurora-active-nav text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <PanelRight size={15} />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => handleTogglePanel('customize')}
@@ -566,7 +585,7 @@ export default function Toolbar({
           aria-label="Page loading"
           className="absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden pointer-events-none z-20"
         >
-          <div className="h-full bg-[var(--accent)] animate-progress-bar" />
+          <div className="h-full aurora-accent-line animate-progress-bar" />
         </div>
       )}
 

@@ -3,8 +3,10 @@ import React from 'react';
 const VARIANTS = {
   primary:
     'bg-[var(--accent)] text-[var(--text-on-accent)] border border-transparent hover:brightness-110 shadow-[var(--shadow-sm)] font-medium',
+  aurora:
+    'text-white border border-white/15 hover:brightness-110 shadow-[var(--shadow-accent)] font-medium [background:var(--aurora-gradient)]',
   secondary:
-    'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] hover:bg-[var(--bg-card-hover)] hover:border-[var(--border-hover)] font-medium',
+    'bg-[var(--glass-bg)] text-[var(--text-primary)] border border-[var(--border-color)] hover:bg-[var(--glass-bg-hover)] hover:border-[var(--border-hover)] shadow-[var(--glass-highlight)] font-medium',
   ghost:
     'bg-transparent text-[var(--text-secondary)] border border-transparent hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium',
   danger:
@@ -38,13 +40,13 @@ export default function Button({
       : SIZES[size] || SIZES.md;
 
   const activeClass = active
-    ? 'bg-[var(--bg-active)] text-[var(--accent)] border-[var(--border-accent)]'
+    ? 'aurora-active-nav text-[var(--text-primary)]'
     : '';
 
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center shrink-0 transition-colors duration-150 select-none disabled:opacity-40 disabled:pointer-events-none ${VARIANTS[variant] || VARIANTS.secondary} ${sizeClass} ${activeClass} ${className}`}
+      className={`inline-flex items-center justify-center shrink-0 transition-[background-color,border-color,color,transform,filter] duration-150 active:scale-[0.98] select-none disabled:opacity-40 disabled:pointer-events-none ${VARIANTS[variant] || VARIANTS.secondary} ${sizeClass} ${activeClass} ${className}`}
       {...rest}
     >
       {children}

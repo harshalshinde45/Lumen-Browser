@@ -4,6 +4,7 @@ import { isInternalUrl } from '@shared/url';
 import Toolbar from './Toolbar';
 import Sidebar from '../sidebar/Sidebar';
 import CustomizePanel from './CustomizePanel';
+import ContextualPanel from './ContextualPanel';
 import WebView from './WebView';
 import ReaderView from './ReaderView';
 import CommandPalette from './CommandPalette';
@@ -198,17 +199,34 @@ export default function BrowserWindow() {
     setActiveSidebarId,
   ]);
 
-  // Also support Escape to exit Focus Mode or Reader Mode when chrome is focused
+  // Also support Escape/shortcuts when chrome is focused
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen((open) => !open);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        const nextOpen = !settings.rightPanelOpen;
+        updateSettings({ rightPanelOpen: nextOpen });
+        if (nextOpen && activeSidebarId === 'customize') {
+          setActiveSidebarId(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [settings.rightPanelOpen, updateSettings, activeSidebarId, setActiveSidebarId]);
+
+  const isRightPanelOpen = Boolean(settings.rightPanelOpen) && activeSidebarId !== 'customize';
+
+  const handleToggleRightPanel = useCallback(() => {
+    const nextOpen = !isRightPanelOpen;
+    updateSettings({ rightPanelOpen: nextOpen });
+    if (nextOpen && activeSidebarId === 'customize') {
+      setActiveSidebarId(null);
+    }
+  }, [isRightPanelOpen, updateSettings, activeSidebarId, setActiveSidebarId]);
 
   const viewportContainerRef = useRef(null);
 
@@ -291,6 +309,8 @@ export default function BrowserWindow() {
           isReaderOpen={Boolean(readerArticle)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onOpenSiteInfo={() => setSiteInfoOpen(true)}
+          isRightPanelOpen={isRightPanelOpen}
+          onToggleRightPanel={handleToggleRightPanel}
           platform={platform}
         />
 
@@ -314,10 +334,10 @@ export default function BrowserWindow() {
             />
           )}
 
-          {/* New Tab Page */}
+          {/* New Tab Page (with subtle Aurora ambient atmosphere) */}
           {activeTabIsInternal && !panelOpen && !readerArticle && (
-            <div className="flex-1 flex overflow-hidden">
-              <div className="flex-1 overflow-y-auto custom-scrollbar p-6 flex flex-col relative">
+            <div className="flex-1 flex overflow-hidden aurora-ambient-bg">
+              <div className="flex-1 overflow-y-auto custom-scrollbar p-6 flex flex-col relative z-10">
                 <div className="flex-grow flex flex-col h-full animate-fade-in w-full max-w-5xl mx-auto">
                   <ErrorBoundary name="New Tab">
                     <NewTabPage />
@@ -329,8 +349,8 @@ export default function BrowserWindow() {
 
           {/* Full-Area Internal Panels (History, Bookmarks, Settings, Downloads, Monitor, Snapshots, etc.) */}
           {panelOpen && (
-            <div className="flex-1 flex overflow-hidden animate-fade-in bg-[var(--bg-app)]">
-              <div className="flex-1 overflow-y-auto custom-scrollbar p-6 flex flex-col relative">
+            <div className="flex-1 flex overflow-hidden animate-fade-in bg-[var(--bg-app)] aurora-ambient-bg">
+              <div className="flex-1 overflow-y-auto custom-scrollbar p-6 flex flex-col relative z-10">
                 <div className="flex-grow flex flex-col h-full w-full max-w-5xl mx-auto">
                   <ErrorBoundary name={activeSidebarId}>
                     <InternalPage id={activeSidebarId} />
@@ -341,6 +361,21 @@ export default function BrowserWindow() {
           )}
         </div>
       </div>
+
+      {/* Region 4: Collapsible Contextual Right Panel (flex sibling so WebContentsView resizes cleanly) */}
+      {!isFocusMode && isRightPanelOpen && (
+        <ErrorBoundary name="Contextual Panel">
+          <ContextualPanel
+            activeTabKey={settings.rightPanelTab || 'bookmarks'}
+            onSelectTabKey={(key) => updateSettings({ rightPanelTab: key })}
+            onClose={() => updateSettings({ rightPanelOpen: false })}
+            onToggleSplitView={() => void handleToggleSplitView()}
+            onToggleReaderMode={() => void handleToggleReaderMode()}
+            isReaderOpen={Boolean(readerArticle)}
+            onOpenSiteInfo={() => setSiteInfoOpen(true)}
+          />
+        </ErrorBoundary>
+      )}
 
       {/* Right Docked Customize Panel (flex sibling so WebContentsView resizes cleanly alongside it) */}
       {!isFocusMode && activeSidebarId === 'customize' && (

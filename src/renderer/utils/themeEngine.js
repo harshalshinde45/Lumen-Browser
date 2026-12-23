@@ -2,30 +2,42 @@ import { DEFAULT_SEARCH_ENGINE_URL, INTERNAL_NEWTAB_URL } from '@shared/url';
 import {
   DARK_IRIS_ACCENT,
   LIGHT_IRIS_ACCENT,
+  AURORA_ACCENT,
+  AURORA_LIGHT_ACCENT,
   hexToRgb,
   computeTextOnAccent,
   resolveEffectiveAccent,
 } from '@shared/theme';
 import { themes } from '../data/themes';
 
-export { DARK_IRIS_ACCENT, LIGHT_IRIS_ACCENT, hexToRgb, computeTextOnAccent, resolveEffectiveAccent };
+export {
+  DARK_IRIS_ACCENT,
+  LIGHT_IRIS_ACCENT,
+  AURORA_ACCENT,
+  AURORA_LIGHT_ACCENT,
+  hexToRgb,
+  computeTextOnAccent,
+  resolveEffectiveAccent,
+};
 
 export const DEFAULT_PROFILES_FALLBACK = [
-  { id: 'default', name: 'Personal', avatar: '🏠', color: DARK_IRIS_ACCENT, isActive: true },
+  { id: 'default', name: 'Personal', avatar: '🏠', color: AURORA_ACCENT, isActive: true },
 ];
 
 export const DEFAULT_SETTINGS = {
-  theme: 'lumen-iris',
+  theme: 'lumen-aurora',
   themeMode: 'dark',
   darkMode: true,
-  accentColor: DARK_IRIS_ACCENT,
-  blurAmount: 0,
-  transparency: 1,
-  borderRadius: 14,
+  accentColor: AURORA_ACCENT,
+  blurAmount: 14,
+  transparency: 0.94,
+  borderRadius: 16,
   layoutDensity: 'comfortable',
   sidebarWidth: 240,
   isSidebarCollapsed: false,
   verticalTabs: false,
+  rightPanelOpen: false,
+  rightPanelTab: 'bookmarks',
   autoSuspendMinutes: 30,
   homepage: INTERNAL_NEWTAB_URL,
   searchEngine: DEFAULT_SEARCH_ENGINE_URL,
@@ -40,11 +52,11 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const DEFAULT_WORKSPACES = [
-  { id: 'w-study', label: 'Study', icon: 'FileText', color: '#EAB308' },
-  { id: 'w-work', label: 'Work', icon: 'Monitor', color: '#3B82F6' },
-  { id: 'w-ent', label: 'Entertainment', icon: 'Play', color: '#EC4899' },
-  { id: 'w-shop', label: 'Shopping', icon: 'Package', color: '#F97316' },
-  { id: 'w-social', label: 'Social', icon: 'Users', color: '#06B6D4' },
+  { id: 'w-study', label: 'Study', icon: 'FileText', color: '#9B72FF' },
+  { id: 'w-work', label: 'Work', icon: 'Monitor', color: '#648CFF' },
+  { id: 'w-ent', label: 'Entertainment', icon: 'Play', color: '#F078C8' },
+  { id: 'w-shop', label: 'Shopping', icon: 'Package', color: '#53DCC8' },
+  { id: 'w-social', label: 'Social', icon: 'Users', color: '#38BDF8' },
 ];
 
 export const THEME_TOKEN_MAP = {
@@ -83,23 +95,23 @@ export function applyThemeToDocument(settings, root = document.documentElement) 
     });
   }
 
-  const blurPx = Math.max(0, Math.min(24, Number(settings.blurAmount ?? 0)));
+  const blurPx = Math.max(0, Math.min(24, Number(settings.blurAmount ?? 14)));
   root.style.setProperty('--surface-blur', `${blurPx}px`);
   root.style.setProperty('--glass-blur', `${blurPx}px`);
 
-  const radiusLg = Math.max(4, Math.min(22, Number(settings.borderRadius ?? 14)));
+  const radiusLg = Math.max(6, Math.min(22, Number(settings.borderRadius ?? 16)));
   root.style.setProperty('--radius-lg', `${radiusLg}px`);
-  root.style.setProperty('--radius-md', `${Math.max(4, Math.round(radiusLg * 0.72))}px`);
-  root.style.setProperty('--radius-sm', `${Math.max(3, Math.round(radiusLg * 0.45))}px`);
+  root.style.setProperty('--radius-md', `${Math.max(5, Math.round(radiusLg * 0.7))}px`);
+  root.style.setProperty('--radius-sm', `${Math.max(4, Math.round(radiusLg * 0.45))}px`);
 
-  const rawOpacity = Number(settings.transparency ?? 1);
-  const cardAlpha = rawOpacity >= 0.6 && rawOpacity <= 1 ? rawOpacity : 1;
+  const rawOpacity = Number(settings.transparency ?? 0.94);
+  const cardAlpha = rawOpacity >= 0.6 && rawOpacity <= 1 ? rawOpacity : 0.94;
   root.style.setProperty('--surface-card-alpha', String(cardAlpha));
   if (cardAlpha < 0.99) {
     const baseCardHex =
       (preset && ((resolved === 'dark' && preset.isDark) || (resolved === 'light' && !preset.isDark))
         ? preset.variables?.['--bg-card']
-        : null) || (resolved === 'dark' ? '#171B26' : '#FFFFFF');
+        : null) || (resolved === 'dark' ? '#171923' : '#FFFFFF');
     const cardRgb = hexToRgb(baseCardHex);
     if (cardRgb) {
       root.style.setProperty('--bg-card', `rgba(${cardRgb.r}, ${cardRgb.g}, ${cardRgb.b}, ${cardAlpha})`);

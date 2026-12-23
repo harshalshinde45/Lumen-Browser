@@ -4,20 +4,20 @@ import { BrowserContext } from '../../context/BrowserContext';
 import Switch from '../ui/Switch';
 
 const ACCENT_PRESETS = [
+  { label: 'Aurora Purple', value: '#9B72FF' },
+  { label: 'Aurora Blue', value: '#648CFF' },
+  { label: 'Aurora Teal', value: '#53DCC8' },
+  { label: 'Aurora Pink', value: '#F078C8' },
   { label: 'Lumen Iris', value: '#8065E8' },
-  { label: 'Deep Iris', value: '#5B43D6' },
-  { label: 'Ocean', value: '#3B82F6' },
   { label: 'Emerald', value: '#10B981' },
-  { label: 'Amber', value: '#D97706' },
-  { label: 'Rose', value: '#E11D48' },
 ];
 
 const WALLPAPER_PRESETS = [
   { id: 'none', label: 'None', value: '', textClass: 'text-[var(--text-primary)]' },
-  { id: 'w1', label: 'Midnight Iris', value: 'linear-gradient(135deg, #0B0D12 0%, #151428 55%, #1E1938 100%)', textClass: 'text-white' },
-  { id: 'w2', label: 'Deep Slate', value: 'linear-gradient(135deg, #0E131B 0%, #17202D 55%, #1F2B3D 100%)', textClass: 'text-white' },
-  { id: 'w3', label: 'Twilight', value: 'linear-gradient(135deg, #161124 0%, #271C40 55%, #372554 100%)', textClass: 'text-white' },
-  { id: 'w4', label: 'Soft Mist', value: 'linear-gradient(135deg, #EEF2FF 0%, #F3EEFF 55%, #F8F7FC 100%)', textClass: 'text-slate-900' },
+  { id: 'w1', label: 'Aurora Veil', value: 'linear-gradient(135deg, #090A0F 0%, #141226 48%, #0E1C26 100%)', textClass: 'text-white' },
+  { id: 'w2', label: 'Midnight Iris', value: 'linear-gradient(135deg, #0B0D12 0%, #151428 55%, #1E1938 100%)', textClass: 'text-white' },
+  { id: 'w3', label: 'Nebula Dusk', value: 'linear-gradient(135deg, #130E22 0%, #231636 52%, #19243A 100%)', textClass: 'text-white' },
+  { id: 'w4', label: 'Soft Mist', value: 'linear-gradient(135deg, #EEF2FF 0%, #F3EEFF 55%, #ECFEFF 100%)', textClass: 'text-slate-900' },
 ];
 
 function Section({ title, children }) {
@@ -72,7 +72,7 @@ export default function CustomizePanel() {
   return (
     <aside
       aria-label="Customize Appearance"
-      className="h-full w-[312px] shrink-0 bg-[var(--bg-surface)] border-l border-[var(--border-color)] flex flex-col z-20 text-[var(--text-primary)] overflow-hidden transition-[width,opacity] duration-150 ease-out"
+      className="h-full w-[312px] shrink-0 aurora-chrome border-l border-[var(--border-color)] flex flex-col z-20 text-[var(--text-primary)] overflow-hidden transition-[width,opacity] duration-150 ease-out"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 h-[44px] border-b border-[var(--border-color)] shrink-0">

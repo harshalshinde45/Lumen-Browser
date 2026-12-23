@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import {
   Home, Download, Plus, FileText, Monitor, Package, Play, Users, X,
   Folder, Pin, Trash2, Pencil, Sparkles, Camera, Activity, Search,
-  Bookmark, History, Settings, LayoutGrid
+  Bookmark, History, Settings, LayoutGrid, Puzzle
 } from 'lucide-react';
 import { isInternalUrl } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -114,17 +114,17 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
   };
 
   const navItemClass = (active) =>
-    `w-full flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2.5'} h-8 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
+    `w-full flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2.5'} h-8 rounded-[var(--radius-sm)] text-xs font-medium transition-all duration-150 ${
       active
-        ? 'bg-[var(--bg-active)] text-[var(--accent)]'
-        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+        ? 'aurora-active-nav text-[var(--text-primary)]'
+        : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
     }`;
 
   return (
     <aside
       aria-label="Browser sidebar"
       style={{ width: isCollapsed ? collapsedWidth : expandedWidth }}
-      className="h-full bg-[var(--bg-surface)] border-r border-[var(--border-color)] select-none shrink-0 flex flex-col overflow-hidden text-[var(--text-primary)] z-10 transition-[width] duration-150 ease-out"
+      className="h-full aurora-chrome border-r border-[var(--border-color)] select-none shrink-0 flex flex-col overflow-hidden text-[var(--text-primary)] z-10 transition-[width] duration-200 ease-out"
     >
       {/* Brand Header (clears macOS traffic lights cleanly via IPC platform check) */}
       <div
@@ -132,13 +132,18 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
           isMac ? 'pt-10' : 'pt-3.5'
         }`}
       >
-        <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-active)] text-[var(--accent)] flex items-center justify-center border border-[var(--border-accent)] shrink-0">
+        <div className="w-7 h-7 rounded-[var(--radius-sm)] aurora-active-nav flex items-center justify-center shrink-0">
           <LumenLogo size={16} />
         </div>
         {!isCollapsed && (
-          <span className="font-semibold text-[var(--text-primary)] tracking-[0.14em] text-xs whitespace-nowrap">
-            LUMEN
-          </span>
+          <div className="flex items-center justify-between flex-1 min-w-0">
+            <span className="font-semibold text-[var(--text-primary)] tracking-[0.16em] text-xs whitespace-nowrap">
+              LUMEN
+            </span>
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--glass-bg)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+              2.0
+            </span>
+          </div>
         )}
       </div>
 
@@ -146,6 +151,20 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
       <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar px-2 pb-3 space-y-4">
         {/* Primary Navigation */}
         <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              openTab(settings.homepage || 'lumen://newtab', 'New Tab');
+              setActiveSidebarId('home');
+            }}
+            aria-label="Open a blank tab"
+            title="Open a blank tab (Cmd/Ctrl+T)"
+            className={`w-full flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2.5'} h-8 rounded-[var(--radius-sm)] text-xs font-medium mb-1.5 bg-[var(--glass-bg)] hover:bg-[var(--glass-bg-hover)] border border-[var(--border-color)] hover:border-[var(--border-hover)] text-[var(--text-primary)] shadow-[var(--glass-highlight)] transition-all active:scale-[0.98]`}
+          >
+            <Plus size={14} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />
+            {!isCollapsed && <span className="ml-2 truncate">New Tab</span>}
+          </button>
+
           <button
             type="button"
             onClick={handleGoHome}
@@ -195,6 +214,17 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
                 {activeDownloads.length}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTogglePanel('extensions')}
+            aria-label="Sidebar Extensions"
+            title="Extensions"
+            className={navItemClass(activeSidebarId === 'extensions')}
+          >
+            <Puzzle size={15} aria-hidden="true" className="shrink-0" />
+            {!isCollapsed && <span className="ml-2.5 truncate">Extensions</span>}
           </button>
         </div>
 
@@ -286,10 +316,10 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
                       void handleSwitchWorkspace(ws.id);
                     }
                   }}
-                  className={`group flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2.5'} h-8 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
+                  className={`group flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2.5'} h-8 rounded-[var(--radius-sm)] text-xs font-medium transition-all duration-150 ${
                     isActiveWs
-                      ? 'bg-[var(--bg-active)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      ? 'aurora-active-nav text-[var(--text-primary)]'
+                      : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon size={14} aria-hidden="true" className="shrink-0" style={{ color: ws.color || 'var(--accent)' }} />

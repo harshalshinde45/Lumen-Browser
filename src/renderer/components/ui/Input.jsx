@@ -8,7 +8,7 @@ export default function Input({
 }) {
   return (
     <div
-      className={`relative flex items-center h-9 rounded-[var(--radius-md)] bg-[var(--bg-input)] border border-[var(--border-color)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-all ${className}`}
+      className={`glass-input relative flex items-center h-9 ${className}`}
     >
       {Icon && (
         <Icon

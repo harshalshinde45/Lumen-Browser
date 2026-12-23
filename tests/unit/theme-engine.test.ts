@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   DARK_IRIS_ACCENT,
   LIGHT_IRIS_ACCENT,
+  AURORA_ACCENT,
+  AURORA_LIGHT_ACCENT,
   hexToRgb,
   computeTextOnAccent,
   resolveEffectiveAccent,
@@ -22,9 +24,11 @@ describe('Lumen Iris themeEngine utilities', () => {
     expect(computeTextOnAccent('#EAB308')).toBe('#0B0D12');
   });
 
-  it('auto-adapts official Iris accent between Dark (#8065E8) and Light (#5B43D6)', () => {
+  it('auto-adapts official Iris and Aurora accents between Dark and Light modes', () => {
     expect(resolveEffectiveAccent(DARK_IRIS_ACCENT, 'light')).toBe(LIGHT_IRIS_ACCENT);
     expect(resolveEffectiveAccent(LIGHT_IRIS_ACCENT, 'dark')).toBe(DARK_IRIS_ACCENT);
+    expect(resolveEffectiveAccent(AURORA_ACCENT, 'light')).toBe(AURORA_LIGHT_ACCENT);
+    expect(resolveEffectiveAccent(AURORA_LIGHT_ACCENT, 'dark')).toBe(AURORA_ACCENT);
     expect(resolveEffectiveAccent('#10B981', 'light')).toBe('#10B981');
   });
 });

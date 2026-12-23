@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useContext } from 'react';
 import {
   Search, Globe, Star, History, Terminal, Columns2, EyeOff, BookOpen,
   Activity, Camera, Shield, Puzzle, Download, Settings, Moon, Sun,
-  PanelLeft, Plus, Lock, Sparkles, LayoutGrid
+  PanelLeft, PanelRight, Plus, Lock, Sparkles, LayoutGrid
 } from 'lucide-react';
 import { isInternalUrl } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -108,6 +108,14 @@ export default function CommandPalette({
         run: () => onOpenOrganizeModal(),
       },
       {
+        id: 'cmd-right-panel',
+        category: 'Command',
+        label: settings.rightPanelOpen ? 'Close Contextual Side Panel' : 'Open Contextual Side Panel',
+        sublabel: 'Reading list, quick notes, activity, workspace & page tools (Cmd/Ctrl+Shift+B)',
+        icon: PanelRight,
+        run: () => updateSettings({ rightPanelOpen: !settings.rightPanelOpen }),
+      },
+      {
         id: 'cmd-canvas',
         category: 'Command',
         label: 'Open Space Canvas',
@@ -183,6 +191,7 @@ export default function CommandPalette({
       setActiveSidebarId,
       settings.darkMode,
       settings.homepage,
+      settings.rightPanelOpen,
       settings.verticalTabs,
       updateSettings,
     ]

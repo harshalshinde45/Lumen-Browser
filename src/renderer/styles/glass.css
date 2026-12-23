@@ -1,8 +1,12 @@
-/* Surface Elevation Utilities (replaces heavy decorative glassmorphism) */
+/* ==========================================================================
+   AURORA CONTROLLED GLASSMORPHISM & LIGHTING SURFACES
+   Lightweight, readable, GPU-conscious translucency + specular hairlines.
+   ========================================================================== */
 
+.aurora-glass,
 .glass-panel,
 .glass-card {
-  background: var(--bg-card);
+  background: var(--glass-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
@@ -11,13 +15,32 @@
   -webkit-backdrop-filter: blur(var(--surface-blur));
 }
 
+.aurora-glass-elevated {
+  background: var(--glass-bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  backdrop-filter: blur(var(--surface-blur));
+  -webkit-backdrop-filter: blur(var(--surface-blur));
+}
+
+.aurora-chrome {
+  background: var(--glass-chrome);
+  backdrop-filter: blur(var(--surface-blur));
+  -webkit-backdrop-filter: blur(var(--surface-blur));
+}
+
 .glass-panel-hover {
-  transition: background-color var(--duration-fast) var(--ease-custom),
-    border-color var(--duration-fast) var(--ease-custom);
+  transition:
+    background-color var(--duration-fast) var(--ease-custom),
+    border-color var(--duration-fast) var(--ease-custom),
+    box-shadow var(--duration-fast) var(--ease-custom),
+    transform var(--duration-fast) var(--ease-custom);
 }
 
 .glass-panel-hover:hover {
-  background: var(--bg-card-hover);
+  background: var(--glass-bg-hover);
   border-color: var(--border-hover);
 }
 
@@ -26,23 +49,74 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   color: var(--text-primary);
-  transition: border-color var(--duration-fast) var(--ease-custom),
+  box-shadow: var(--glass-highlight);
+  transition:
+    border-color var(--duration-fast) var(--ease-custom),
     background-color var(--duration-fast) var(--ease-custom),
     box-shadow var(--duration-fast) var(--ease-custom);
 }
 
-.glass-input:focus {
+.glass-input:focus,
+.glass-input:focus-within {
   outline: none;
-  border-color: var(--accent);
+  border-color: rgba(var(--accent-rgb), 0.65);
   background: var(--bg-input-focus);
-  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.16);
+  box-shadow:
+    0 0 0 3px rgba(var(--accent-rgb), 0.16),
+    0 0 22px -6px rgba(var(--accent-rgb), 0.42),
+    var(--glass-highlight);
 }
 
 .glass-dropdown,
 .glass-modal {
   background: var(--bg-popover);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-hover);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
   color: var(--text-primary);
+  backdrop-filter: blur(var(--surface-blur));
+  -webkit-backdrop-filter: blur(var(--surface-blur));
+}
+
+/* Restrained Aurora active navigation surface */
+.aurora-active-nav {
+  background: var(--aurora-gradient-subtle);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+  box-shadow: var(--glass-highlight);
+  color: var(--text-primary);
+}
+
+/* Restrained Aurora gradient progress / accent line */
+.aurora-accent-line {
+  background: var(--aurora-gradient);
+}
+
+/* Subtle static atmospheric lighting layer — zero animated repaints */
+.aurora-ambient-bg {
+  position: relative;
+}
+
+:root[data-theme="dark"] .aurora-ambient-bg::before,
+:root:not([data-theme="light"]) .aurora-ambient-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(640px 320px at 18% -6%, rgba(155, 114, 255, 0.13), transparent 72%),
+    radial-gradient(520px 280px at 84% 4%, rgba(83, 220, 200, 0.08), transparent 72%),
+    radial-gradient(460px 260px at 56% 18%, rgba(240, 120, 200, 0.055), transparent 74%);
+}
+
+:root[data-theme="light"] .aurora-ambient-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(640px 320px at 18% -6%, rgba(155, 114, 255, 0.09), transparent 72%),
+    radial-gradient(520px 280px at 84% 4%, rgba(83, 220, 200, 0.07), transparent 72%),
+    radial-gradient(460px 260px at 56% 18%, rgba(240, 120, 200, 0.045), transparent 74%);
 }

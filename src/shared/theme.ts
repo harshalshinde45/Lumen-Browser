@@ -1,5 +1,14 @@
 export const DARK_IRIS_ACCENT = '#8065E8';
 export const LIGHT_IRIS_ACCENT = '#5B43D6';
+export const AURORA_ACCENT = '#9B72FF';
+export const AURORA_LIGHT_ACCENT = '#6941E8';
+
+export const AURORA_PALETTE = {
+  purple: '#9B72FF',
+  pink: '#F078C8',
+  blue: '#648CFF',
+  teal: '#53DCC8',
+} as const;
 
 export function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   const clean = String(hex || '').replace('#', '').trim();
@@ -29,11 +38,16 @@ export function resolveEffectiveAccent(
   accentColor: string | undefined,
   resolvedMode: 'dark' | 'light'
 ): string {
-  let activeAccent = accentColor || (resolvedMode === 'dark' ? DARK_IRIS_ACCENT : LIGHT_IRIS_ACCENT);
-  if (resolvedMode === 'light' && activeAccent.toUpperCase() === DARK_IRIS_ACCENT) {
+  let activeAccent = accentColor || (resolvedMode === 'dark' ? AURORA_ACCENT : AURORA_LIGHT_ACCENT);
+  const upper = activeAccent.toUpperCase();
+  if (resolvedMode === 'light' && upper === DARK_IRIS_ACCENT) {
     activeAccent = LIGHT_IRIS_ACCENT;
-  } else if (resolvedMode === 'dark' && activeAccent.toUpperCase() === LIGHT_IRIS_ACCENT) {
+  } else if (resolvedMode === 'dark' && upper === LIGHT_IRIS_ACCENT) {
     activeAccent = DARK_IRIS_ACCENT;
+  } else if (resolvedMode === 'light' && upper === AURORA_ACCENT) {
+    activeAccent = AURORA_LIGHT_ACCENT;
+  } else if (resolvedMode === 'dark' && upper === AURORA_LIGHT_ACCENT) {
+    activeAccent = AURORA_ACCENT;
   }
   return activeAccent;
 }

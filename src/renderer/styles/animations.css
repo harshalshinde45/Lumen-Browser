@@ -1,4 +1,4 @@
-/* Purposeful, subtle browser motion primitives */
+/* Purposeful, lightweight Aurora motion primitives (all gated by prefers-reduced-motion) */
 
 @keyframes progressBar {
   0%   { transform: translateX(-100%); width: 35%; }
@@ -7,13 +7,13 @@
 }
 
 .animate-progress-bar {
-  animation: progressBar 1.2s var(--ease-custom) infinite;
+  animation: progressBar 1.15s var(--ease-custom) infinite;
   border-radius: var(--radius-full);
 }
 
 @keyframes fadeIn {
   from { opacity: 0; }
-  to { opacity: 1; }
+  to   { opacity: 1; }
 }
 
 @keyframes slideUp {
@@ -38,6 +38,28 @@
   }
 }
 
+@keyframes slideLeft {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .animate-fade-in {
   animation: fadeIn var(--duration-normal) var(--ease-custom) forwards;
 }
@@ -48,4 +70,12 @@
 
 .animate-slide-down {
   animation: slideDown var(--duration-normal) var(--ease-custom) forwards;
+}
+
+.animate-slide-left {
+  animation: slideLeft var(--duration-normal) var(--ease-custom) forwards;
+}
+
+.animate-scale-in {
+  animation: scaleIn var(--duration-fast) var(--ease-custom) forwards;
 }

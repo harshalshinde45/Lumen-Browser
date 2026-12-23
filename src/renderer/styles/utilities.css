@@ -26,9 +26,9 @@
   scrollbar-width: none;
 }
 
-/* Consistent surface card wired to Lumen Iris radius & optional effects */
+/* Consistent surface card wired to Aurora glass & optional blur/radius controls */
 .lumen-card {
-  background: var(--bg-card);
+  background: var(--glass-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);

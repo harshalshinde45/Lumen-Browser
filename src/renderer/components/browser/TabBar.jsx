@@ -47,7 +47,7 @@ export default function TabBar({ onOpenCommandPalette }) {
     <div
       role="tablist"
       aria-label="Open browser tabs"
-      className="h-[38px] px-2.5 flex items-center justify-between gap-1.5 bg-[var(--bg-surface)] border-b border-[var(--border-color)] shrink-0 app-drag select-none"
+      className="h-[38px] px-2.5 flex items-center justify-between gap-1.5 aurora-chrome border-b border-[var(--border-color)] shrink-0 app-drag select-none"
     >
       {/* Scrollable, gracefully shrinking tab strip (no ugly visible horizontal scrollbar) */}
       <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar app-no-drag py-1">
@@ -126,13 +126,13 @@ export default function TabBar({ onOpenCommandPalette }) {
                     if (e.button === 1) closeTab(tab.id);
                   }}
                   title={tab.isSuspended ? `${tab.title} (Suspended to save memory)` : tab.title}
-                  className={`group relative flex items-center gap-2 h-[30px] rounded-[var(--radius-sm)] text-xs transition-colors border ${
+                  className={`group relative flex items-center gap-2 h-[30px] rounded-[var(--radius-sm)] text-xs transition-all duration-150 border ${
                     tab.isPinned
                       ? 'px-2 shrink-0'
-                      : 'px-2.5 flex-1 min-w-[72px] max-w-[200px]'
+                      : 'px-2.5 flex-1 min-w-[72px] max-w-[210px]'
                   } ${
                     isActive
-                      ? 'bg-[var(--bg-card)] border-[var(--border-hover)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-medium'
+                      ? 'bg-[var(--glass-bg-elevated)] border-[var(--border-hover)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] font-medium'
                       : isSplit
                       ? 'bg-[var(--bg-hover)] border-[var(--border-accent)] text-[var(--text-primary)]'
                       : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -141,11 +141,11 @@ export default function TabBar({ onOpenCommandPalette }) {
                   }`}
                   style={group ? { borderBottomColor: group.color, borderBottomWidth: 2 } : undefined}
                 >
-                  {/* Active Iris indicator */}
+                  {/* Active Aurora gradient indicator */}
                   {isActive && !group && (
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[var(--accent)]"
+                      className="absolute bottom-0 left-2.5 right-2.5 h-[2px] rounded-full aurora-accent-line"
                     />
                   )}
 
