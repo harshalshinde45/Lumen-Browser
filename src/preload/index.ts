@@ -156,6 +156,7 @@ const lumenAPI: LumenAPI = {
     deleteFolder: (name) => ipcRenderer.invoke(IPC_CHANNELS.DATA.FOLDERS_DELETE, name),
     addWorkspace: (label) => ipcRenderer.invoke(IPC_CHANNELS.DATA.WORKSPACES_ADD, label),
     renameWorkspace: (id, label) => ipcRenderer.invoke(IPC_CHANNELS.DATA.WORKSPACES_RENAME, id, label),
+    updateWorkspace: (id, updates) => ipcRenderer.invoke(IPC_CHANNELS.DATA.WORKSPACES_UPDATE, id, updates),
     deleteWorkspace: (id) => ipcRenderer.invoke(IPC_CHANNELS.DATA.WORKSPACES_DELETE, id),
     switchWorkspace: (id) => ipcRenderer.invoke(IPC_CHANNELS.DATA.WORKSPACES_SWITCH, id),
     updatePreferences: (updates) => ipcRenderer.invoke(IPC_CHANNELS.DATA.PREFS_UPDATE, updates),

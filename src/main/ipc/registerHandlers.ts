@@ -677,6 +677,25 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     notifyProfileSiblings(managed, 'workspaces');
   });
 
+  ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_UPDATE, (event, id: unknown, updates: unknown) => {
+    const managed = resolveManagedWindow(event, windowManager);
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      throw new Error('Invalid workspace updates');
+    }
+    const raw = updates as Record<string, unknown>;
+    const color = validateOptionalString(raw.color, 'workspace.color', 32);
+    if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) {
+      throw new Error('Invalid workspace.color hex value');
+    }
+    const updated = managed.repository.updateWorkspace(validateNonEmptyString(id, 'workspace.id', 128), {
+      label: validateOptionalString(raw.label, 'workspace.label', 64),
+      icon: validateOptionalString(raw.icon, 'workspace.icon', 32),
+      color,
+    });
+    notifyProfileSiblings(managed, 'workspaces');
+    return updated;
+  });
+
   ipcMain.handle(IPC_CHANNELS.DATA.WORKSPACES_DELETE, (event, id: unknown) => {
     const managed = resolveManagedWindow(event, windowManager);
     managed.repository.deleteWorkspace(validateNonEmptyString(id, 'workspace.id', 128));
@@ -837,14 +856,14 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.SPACES.UPSERT_NODE, (event, raw: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid spatial node');
     const obj = raw as Record<string, unknown>;
     const nodeType =
       typeof obj.nodeType === 'string' && VALID_NODE_TYPES.has(obj.nodeType)
         ? (obj.nodeType as 'tab' | 'note' | 'bookmark' | 'group')
         : 'note';
-    return repository.upsertSpatialNode({
+    const next = managed.repository.upsertSpatialNode({
       id: validateNonEmptyString(obj.id, 'node.id', 128),
       spaceId: validateNonEmptyString(obj.spaceId, 'node.spaceId', 128),
       nodeType,
@@ -859,27 +878,33 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
       zIndex: typeof obj.zIndex === 'number' && Number.isFinite(obj.zIndex) ? obj.zIndex : 1,
       collapsed: Boolean(obj.collapsed),
     });
+    notifyProfileSiblings(managed, 'canvas');
+    return next;
   });
 
   ipcMain.handle(IPC_CHANNELS.SPACES.DELETE_NODE, (event, spaceId: unknown, nodeId: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
-    return repository.deleteSpatialNode(
+    const managed = resolveManagedWindow(event, windowManager);
+    const next = managed.repository.deleteSpatialNode(
       validateNonEmptyString(spaceId, 'spaceId', 128),
       validateNonEmptyString(nodeId, 'nodeId', 128)
     );
+    notifyProfileSiblings(managed, 'canvas');
+    return next;
   });
 
   ipcMain.handle(IPC_CHANNELS.SPACES.SAVE_LAYOUT, (event, raw: unknown) => {
-    const { repository } = resolveManagedWindow(event, windowManager);
+    const managed = resolveManagedWindow(event, windowManager);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid canvas layout');
     const obj = raw as Record<string, unknown>;
-    return repository.saveCanvasLayout({
+    const saved = managed.repository.saveCanvasLayout({
       spaceId: validateNonEmptyString(obj.spaceId, 'layout.spaceId', 128),
       viewportX: typeof obj.viewportX === 'number' && Number.isFinite(obj.viewportX) ? obj.viewportX : 0,
       viewportY: typeof obj.viewportY === 'number' && Number.isFinite(obj.viewportY) ? obj.viewportY : 0,
       viewportZoom: typeof obj.viewportZoom === 'number' && Number.isFinite(obj.viewportZoom) ? obj.viewportZoom : 1,
       gridSnap: obj.gridSnap !== false,
     });
+    notifyProfileSiblings(managed, 'canvas');
+    return saved;
   });
 
   // ── App Info IPC ──────────────────────────────────────────────────────

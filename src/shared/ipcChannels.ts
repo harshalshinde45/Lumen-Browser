@@ -124,6 +124,7 @@ export const IPC_CHANNELS = {
     FOLDERS_DELETE: 'lumen:data:folders-delete',
     WORKSPACES_ADD: 'lumen:data:workspaces-add',
     WORKSPACES_RENAME: 'lumen:data:workspaces-rename',
+    WORKSPACES_UPDATE: 'lumen:data:workspaces-update',
     WORKSPACES_DELETE: 'lumen:data:workspaces-delete',
     WORKSPACES_SWITCH: 'lumen:data:workspaces-switch',
     PREFS_UPDATE: 'lumen:data:prefs-update',

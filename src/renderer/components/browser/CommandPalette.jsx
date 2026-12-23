@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useContext } from 'react';
 import {
   Search, Globe, Star, History, Terminal, Columns2, EyeOff, BookOpen,
   Activity, Camera, Shield, Puzzle, Download, Settings, Moon, Sun,
-  PanelLeft, Plus, Lock, Sparkles
+  PanelLeft, Plus, Lock, Sparkles, LayoutGrid
 } from 'lucide-react';
 import { isInternalUrl } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -106,6 +106,14 @@ export default function CommandPalette({
         sublabel: 'Preview suggested workspace moves with your approval',
         icon: Sparkles,
         run: () => onOpenOrganizeModal(),
+      },
+      {
+        id: 'cmd-canvas',
+        category: 'Command',
+        label: 'Open Space Canvas',
+        sublabel: 'Visual spatial board for this workspace (lumen://canvas)',
+        icon: LayoutGrid,
+        run: () => setActiveSidebarId('canvas'),
       },
       {
         id: 'cmd-monitor',

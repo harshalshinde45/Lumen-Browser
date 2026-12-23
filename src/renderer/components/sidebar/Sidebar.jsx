@@ -292,7 +292,7 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon size={14} aria-hidden="true" className="shrink-0" style={{ color: isActiveWs ? 'var(--accent)' : ws.color }} />
+                  <Icon size={14} aria-hidden="true" className="shrink-0" style={{ color: ws.color || 'var(--accent)' }} />
                   {!isCollapsed && (
                     <>
                       <span className="ml-2.5 truncate flex-1 text-left">{ws.label}</span>

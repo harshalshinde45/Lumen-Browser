@@ -496,6 +496,7 @@ export interface LumenAPI {
     deleteFolder: (name: string) => Promise<string[]>;
     addWorkspace: (label: string) => Promise<WorkspaceItem>;
     renameWorkspace: (id: string, label: string) => Promise<void>;
+    updateWorkspace: (id: string, updates: { label?: string; icon?: string; color?: string }) => Promise<WorkspaceItem | null>;
     deleteWorkspace: (id: string) => Promise<void>;
     switchWorkspace: (id: string) => Promise<void>;
     updatePreferences: (updates: Record<string, unknown>) => Promise<Record<string, unknown>>;

@@ -159,4 +159,53 @@ describe('Phase 3: SQLite LumenDatabase & BrowserRepository', () => {
     expect(sessionTabsCount).toBe(2);
     expect(repo.loadSession()?.tabs).toHaveLength(2);
   });
+
+  it('updates workspace label, icon, and color via updateWorkspace', () => {
+    const repo = createRepo();
+    const updated = repo.updateWorkspace('w-study', {
+      label: 'Deep Focus',
+      icon: 'Package',
+      color: '#10B981',
+    });
+    expect(updated).toEqual({
+      id: 'w-study',
+      label: 'Deep Focus',
+      icon: 'Package',
+      color: '#10B981',
+    });
+    const listed = repo.listWorkspaces().workspaces.find((w) => w.id === 'w-study');
+    expect(listed).toEqual(updated);
+  });
+
+  it('recovers session tabs from normalized session_tabs when legacy JSON blob is missing or corrupt', () => {
+    const db = new LumenDatabase(':memory:');
+    openDbs.push(db);
+    const repo = new BrowserRepository(db.db);
+
+    repo.saveSession({
+      version: 1,
+      activeTabId: 'tab-2',
+      tabs: [
+        { id: 'tab-1', url: 'https://example.com', title: 'Example', favicon: '', isPinned: true, workspaceId: 'w-study', groupId: null },
+        { id: 'tab-2', url: 'https://github.com', title: 'GitHub', favicon: '', isPinned: false, workspaceId: 'w-work', groupId: 'grp-1' },
+      ],
+      groups: [],
+      closedTabStack: [],
+      savedAt: new Date().toISOString(),
+    });
+
+    // Case 1: legacy JSON row corrupted
+    db.db.prepare("UPDATE sessions SET value_json = '{invalid-json' WHERE key = 'primary'").run();
+    const recoveredCorrupt = repo.loadSession('primary');
+    expect(recoveredCorrupt?.tabs).toHaveLength(2);
+    expect(recoveredCorrupt?.tabs[0].url).toBe('https://example.com');
+    expect(recoveredCorrupt?.tabs[0].isPinned).toBe(true);
+    expect(recoveredCorrupt?.tabs[1].groupId).toBe('grp-1');
+
+    // Case 2: legacy JSON row deleted completely
+    db.db.prepare("DELETE FROM sessions WHERE key = 'primary'").run();
+    const recoveredMissing = repo.loadSession('primary');
+    expect(recoveredMissing?.tabs).toHaveLength(2);
+    expect(recoveredMissing?.activeTabId).toBe('tab-1');
+  });
 });

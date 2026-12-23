@@ -195,6 +195,16 @@ export function BrowserProvider({ children }) {
     [isElectronData]
   );
 
+  const updateWorkspace = useCallback(
+    async (id, updates) => {
+      setWorkspaces((prev) => prev.map((w) => (w.id === id ? { ...w, ...updates } : w)));
+      if (isElectronData && window.lumen.data.updateWorkspace) {
+        await window.lumen.data.updateWorkspace(id, updates);
+      }
+    },
+    [isElectronData]
+  );
+
   const deleteWorkspace = useCallback(
     async (id) => {
       if (isElectronData) await window.lumen.data.deleteWorkspace(id);
@@ -524,6 +534,7 @@ export function BrowserProvider({ children }) {
         activeWorkspaceId,
         addWorkspace,
         renameWorkspace,
+        updateWorkspace,
         deleteWorkspace,
         switchWorkspace,
         profiles,

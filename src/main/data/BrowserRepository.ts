@@ -516,6 +516,24 @@ export class BrowserRepository {
     this.db.prepare('UPDATE workspaces SET label = ? WHERE id = ?').run(label.trim(), id);
   }
 
+  public updateWorkspace(
+    id: string,
+    updates: { label?: string; icon?: string; color?: string }
+  ): WorkspaceItem | null {
+    const existing = this.db
+      .prepare('SELECT id, label, icon, color FROM workspaces WHERE id = ?')
+      .get(id) as WorkspaceItem | undefined;
+    if (!existing) return null;
+
+    const nextLabel = updates.label?.trim() || existing.label;
+    const nextIcon = updates.icon?.trim() || existing.icon;
+    const nextColor = updates.color?.trim() || existing.color;
+    this.db
+      .prepare('UPDATE workspaces SET label = ?, icon = ?, color = ? WHERE id = ?')
+      .run(nextLabel, nextIcon, nextColor, id);
+    return { id, label: nextLabel, icon: nextIcon, color: nextColor };
+  }
+
   public deleteWorkspace(id: string): void {
     const count = (this.db.prepare('SELECT COUNT(*) as c FROM workspaces').get() as { c: number }).c;
     if (count <= 1) return;
@@ -580,20 +598,63 @@ export class BrowserRepository {
     const row = this.db.prepare('SELECT value_json FROM sessions WHERE key = ?').get(key) as
       | { value_json: string }
       | undefined;
-    if (!row) return null;
-    try {
-      const parsed = JSON.parse(row.value_json) as PersistedSession;
-      if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
-      const safeTabs = parsed.tabs.filter((t) => t && isSafeNavigationUrl(t.url));
-      if (safeTabs.length === 0) return null;
-      return {
-        ...parsed,
-        tabs: safeTabs,
-        activeTabId: safeTabs.some((t) => t.id === parsed.activeTabId) ? parsed.activeTabId : safeTabs[0].id,
-      };
-    } catch {
-      return null;
+    if (row) {
+      try {
+        const parsed = JSON.parse(row.value_json) as PersistedSession;
+        if (parsed && Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
+          const safeTabs = parsed.tabs.filter((t) => t && isSafeNavigationUrl(t.url));
+          if (safeTabs.length > 0) {
+            return {
+              ...parsed,
+              tabs: safeTabs,
+              activeTabId: safeTabs.some((t) => t.id === parsed.activeTabId) ? parsed.activeTabId : safeTabs[0].id,
+            };
+          }
+        }
+      } catch {
+        // Fall through to normalized session_tabs recovery
+      }
     }
+
+    // Normalized SQLite v6 session_tabs fallback when legacy JSON blob is missing or corrupted
+    const tabRows = this.db
+      .prepare(
+        `SELECT id, url, title, favicon, workspace_id, group_id, is_pinned, updated_at
+         FROM session_tabs WHERE session_key = ? ORDER BY sort_order ASC`
+      )
+      .all(key) as Array<{
+      id: string;
+      url: string;
+      title: string;
+      favicon: string;
+      workspace_id: string;
+      group_id: string | null;
+      is_pinned: number;
+      updated_at: string;
+    }>;
+
+    const prefix = `${key}:`;
+    const recoveredTabs = tabRows
+      .filter((r) => isSafeNavigationUrl(r.url))
+      .map((r) => ({
+        id: r.id.startsWith(prefix) ? r.id.slice(prefix.length) : r.id,
+        url: r.url,
+        title: r.title,
+        favicon: r.favicon || '',
+        isPinned: Boolean(r.is_pinned),
+        workspaceId: r.workspace_id || 'w-study',
+        groupId: r.group_id ?? null,
+      }));
+
+    if (recoveredTabs.length === 0) return null;
+    return {
+      version: 1,
+      activeTabId: recoveredTabs[0].id,
+      tabs: recoveredTabs,
+      groups: [],
+      closedTabStack: [],
+      savedAt: tabRows[0]?.updated_at || new Date().toISOString(),
+    };
   }
 
   public saveSession(session: PersistedSession, key = 'primary'): void {
