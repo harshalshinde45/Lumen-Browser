@@ -8,6 +8,7 @@ import WebView from './WebView';
 import ReaderView from './ReaderView';
 import CommandPalette from './CommandPalette';
 import WorkspaceOrganizerModal from './WorkspaceOrganizerModal';
+import SiteInfoModal from './SiteInfoModal';
 import ErrorBoundary from '../ui/ErrorBoundary';
 
 import NewTabPage from '../../pages/Home/NewTabPage';
@@ -70,6 +71,7 @@ export default function BrowserWindow() {
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [organizeModalOpen, setOrganizeModalOpen] = useState(false);
+  const [siteInfoOpen, setSiteInfoOpen] = useState(false);
   const [readerArticle, setReaderArticle] = useState(null);
   const [platform, setPlatform] = useState('darwin');
 
@@ -212,7 +214,8 @@ export default function BrowserWindow() {
 
   const activeTabIsInternal = isInternalUrl(activeTab?.url);
   const panelOpen = Boolean(activeSidebarId && OVERLAY_PANEL_IDS.has(activeSidebarId));
-  const modalBlockingView = commandPaletteOpen || organizeModalOpen || Boolean(readerArticle);
+  const modalBlockingView =
+    commandPaletteOpen || organizeModalOpen || siteInfoOpen || Boolean(readerArticle);
   const showNativeWebView = !activeTabIsInternal && !panelOpen && !activeTab?.error && !modalBlockingView;
 
   // Always track the exact pixel rectangle of the main content viewport so
@@ -287,6 +290,7 @@ export default function BrowserWindow() {
           onToggleReaderMode={() => void handleToggleReaderMode()}
           isReaderOpen={Boolean(readerArticle)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenSiteInfo={() => setSiteInfoOpen(true)}
           platform={platform}
         />
 
@@ -360,6 +364,13 @@ export default function BrowserWindow() {
       <WorkspaceOrganizerModal
         isOpen={organizeModalOpen}
         onClose={() => setOrganizeModalOpen(false)}
+      />
+
+      {/* Site Security, Per-Site Shield & Cookie Inspector */}
+      <SiteInfoModal
+        isOpen={siteInfoOpen}
+        onClose={() => setSiteInfoOpen(false)}
+        url={activeTab?.url || ''}
       />
     </div>
   );

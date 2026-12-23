@@ -93,6 +93,11 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     return tabManager.suspendTab(validateNonEmptyString(tabId, 'tabId', 128));
   });
 
+  ipcMain.handle(IPC_CHANNELS.TABS.SUSPEND_INACTIVE, (event) => {
+    const { tabManager } = resolveManagedWindow(event, windowManager);
+    return tabManager.suspendAllBackgroundTabs();
+  });
+
   ipcMain.handle(IPC_CHANNELS.TABS.REORDER, (event, fromIndex: unknown, toIndex: unknown) => {
     const { tabManager } = resolveManagedWindow(event, windowManager);
     return tabManager.reorderTabs(
@@ -359,6 +364,11 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   ipcMain.handle(IPC_CHANNELS.SECURITY.TOGGLE_SITE_ALLOWLIST, (event, host: unknown) => {
     const { adBlocker } = resolveManagedWindow(event, windowManager);
     return adBlocker.toggleAllowlistHost(validateNonEmptyString(host, 'host', 255));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SECURITY.REFRESH_FILTERS, (event) => {
+    const { adBlocker } = resolveManagedWindow(event, windowManager);
+    return adBlocker.refreshFilterLists();
   });
 
   ipcMain.handle(IPC_CHANNELS.SECURITY.LIST_PERMISSIONS, (event) => {

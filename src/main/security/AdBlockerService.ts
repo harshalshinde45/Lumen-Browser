@@ -250,6 +250,17 @@ export class AdBlockerService {
     return this.getStats();
   }
 
+  public async refreshFilterLists(): Promise<PrivacyStats> {
+    if (this.isDestroyed) return this.getStats();
+    if (this.filterFetchTimer) {
+      clearTimeout(this.filterFetchTimer);
+      this.filterFetchTimer = null;
+    }
+    const cachePath = join(app.getPath('userData'), 'adblocker-cache', 'ads-and-tracking.bin');
+    await this.loadFullFilterLists(cachePath);
+    return this.getStats();
+  }
+
   public toggleAllowlistHost(host: string): PrivacyStats {
     const clean = host.trim().toLowerCase();
     if (!clean) return this.getStats();

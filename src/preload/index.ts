@@ -34,6 +34,7 @@ const lumenAPI: LumenAPI = {
     pin: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.PIN, tabId),
     mute: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.MUTE, tabId),
     suspend: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TABS.SUSPEND, tabId),
+    suspendInactive: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.SUSPEND_INACTIVE),
     reorder: (fromIndex, toIndex) => ipcRenderer.invoke(IPC_CHANNELS.TABS.REORDER, fromIndex, toIndex),
     restoreClosed: () => ipcRenderer.invoke(IPC_CHANNELS.TABS.RESTORE_CLOSED),
     navigate: (tabId, rawInput, searchEngine) =>
@@ -95,6 +96,7 @@ const lumenAPI: LumenAPI = {
     getPrivacyStats: () => ipcRenderer.invoke(IPC_CHANNELS.SECURITY.GET_PRIVACY_STATS),
     setTrackerBlocking: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SECURITY.SET_TRACKER_BLOCKING, enabled),
     toggleSiteAllowlist: (host) => ipcRenderer.invoke(IPC_CHANNELS.SECURITY.TOGGLE_SITE_ALLOWLIST, host),
+    refreshFilters: () => ipcRenderer.invoke(IPC_CHANNELS.SECURITY.REFRESH_FILTERS),
     listPermissions: () => ipcRenderer.invoke(IPC_CHANNELS.SECURITY.LIST_PERMISSIONS),
     revokePermission: (origin, permission) =>
       ipcRenderer.invoke(IPC_CHANNELS.SECURITY.REVOKE_PERMISSION, origin, permission),

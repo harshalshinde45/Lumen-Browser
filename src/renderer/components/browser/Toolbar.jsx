@@ -18,6 +18,7 @@ export default function Toolbar({
   onToggleReaderMode,
   isReaderOpen = false,
   onOpenCommandPalette,
+  onOpenSiteInfo,
   platform = 'darwin',
 }) {
   const {
@@ -277,7 +278,18 @@ export default function Toolbar({
               <PanelLeft size={15} />,
               settings.isSidebarCollapsed ? 'Expand Sidebar (Cmd/Ctrl+B)' : 'Collapse Sidebar (Cmd/Ctrl+B)'
             )}
-          {navBtn(!canGoBack, () => goBack(activeTabId), <ArrowLeft size={15} />, 'Back')}
+          {navBtn(
+            !canGoBack && !activePanelUrl,
+            () => {
+              if (activePanelUrl) {
+                setActiveSidebarId(isInternalUrl(activeTab?.url) ? 'home' : null);
+              } else {
+                goBack(activeTabId);
+              }
+            },
+            <ArrowLeft size={15} />,
+            'Back'
+          )}
           {navBtn(!canGoForward, () => goForward(activeTabId), <ArrowRight size={15} />, 'Forward')}
           {activeTab?.isLoading
             ? navBtn(false, () => stopLoading(activeTabId), <Square size={13} />, 'Stop Loading')
@@ -296,18 +308,28 @@ export default function Toolbar({
                 : 'bg-[var(--bg-input)] border-[var(--border-color)] hover:border-[var(--border-hover)]'
             }`}
           >
-            <span
-              className="mr-2 shrink-0 flex items-center text-[var(--text-muted)]"
-              title={isHttps ? 'Secure HTTPS connection' : isHttp ? 'Not Secure (HTTP)' : 'Search'}
-            >
-              {isLumenProtocol ? (
+            {hasUrl && !activePanelUrl ? (
+              <button
+                type="button"
+                onClick={() => onOpenSiteInfo && onOpenSiteInfo()}
+                aria-label="Site information and security"
+                title={isHttps ? 'Secure HTTPS connection — click for site settings' : isHttp ? 'Not Secure (HTTP) — click for site settings' : 'Site info'}
+                className="mr-1.5 -ml-1 p-1 rounded-[var(--radius-sm)] shrink-0 flex items-center hover:bg-[var(--bg-hover)] transition-colors"
+              >
+                {isHttps ? (
+                  <Lock size={13} aria-hidden="true" className="text-emerald-500" />
+                ) : (
+                  <Unlock size={13} aria-hidden="true" className="text-amber-500" />
+                )}
+              </button>
+            ) : (
+              <span
+                className="mr-2 shrink-0 flex items-center text-[var(--text-muted)]"
+                title="Search or Lumen internal page"
+              >
                 <Search size={13} aria-hidden="true" />
-              ) : isHttps ? (
-                <Lock size={13} aria-hidden="true" className="text-emerald-500" />
-              ) : (
-                <Unlock size={13} aria-hidden="true" className="text-amber-500" />
-              )}
-            </span>
+              </span>
+            )}
 
             <input
               ref={inputRef}

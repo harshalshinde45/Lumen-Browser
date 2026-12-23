@@ -873,6 +873,31 @@ export class TabManager {
     return this.getSnapshot();
   }
 
+  public suspendAllBackgroundTabs(): TabsSnapshot {
+    let changed = false;
+    for (const managed of this.tabs) {
+      if (
+        managed.state.id === this.activeTabId ||
+        managed.state.id === this.splitTabId ||
+        managed.state.isPinned ||
+        managed.state.isAudible ||
+        managed.state.isSuspended ||
+        isInternalUrl(managed.state.url) ||
+        !managed.view
+      ) {
+        continue;
+      }
+      this.destroyTabView(managed);
+      managed.state.isSuspended = true;
+      managed.state.isLoading = false;
+      changed = true;
+    }
+    if (changed) {
+      this.emitState(false);
+    }
+    return this.getSnapshot();
+  }
+
   public suspendIdleTabs(now = Date.now()): number {
     let effectiveSuspendMs = this.idleSuspendMs;
     if (!this.isPrivate && this.repository) {

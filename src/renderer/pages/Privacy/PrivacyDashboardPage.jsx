@@ -6,10 +6,22 @@ import Button from '../../components/ui/Button';
 import Switch from '../../components/ui/Switch';
 
 export default function PrivacyDashboardPage() {
-  const { settings, setActiveSidebarId, updateSettings, privacyStats, setTrackerBlocking } = useContext(BrowserContext);
+  const { settings, setActiveSidebarId, updateSettings, privacyStats, setTrackerBlocking, toggleSiteAllowlist } =
+    useContext(BrowserContext);
   const [permissions, setPermissions] = useState([]);
   const [cookieDomains, setCookieDomains] = useState([]);
   const [loadingCookies, setLoadingCookies] = useState(false);
+  const [updatingFilters, setUpdatingFilters] = useState(false);
+
+  const handleRefreshFilters = async () => {
+    if (!window.lumen?.security?.refreshFilters) return;
+    setUpdatingFilters(true);
+    try {
+      await window.lumen.security.refreshFilters();
+    } finally {
+      setUpdatingFilters(false);
+    }
+  };
 
   const loadSecurityDetails = async () => {
     setLoadingCookies(true);
@@ -60,9 +72,20 @@ export default function PrivacyDashboardPage() {
       title="Privacy & Security Dashboard"
       subtitle="Transparent view of active protections, blocked requests, site permissions, and cookies"
       actions={
-        <Button variant="secondary" size="sm" onClick={() => setActiveSidebarId('passwords')}>
-          <Key size={13} /> Password Vault
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={updatingFilters}
+            onClick={() => void handleRefreshFilters()}
+          >
+            <RefreshCw size={13} className={updatingFilters ? 'animate-spin' : ''} />{' '}
+            {updatingFilters ? 'Updating...' : 'Update Filters'}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setActiveSidebarId('passwords')}>
+            <Key size={13} /> Password Vault
+          </Button>
+        </div>
       }
     >
       <div className="flex-1 overflow-y-auto custom-scrollbar space-y-4 pb-4">
@@ -136,6 +159,36 @@ export default function PrivacyDashboardPage() {
               label="Clear History on Exit"
             />
           </div>
+        </section>
+
+        {/* Allowlisted Sites (Shields Paused) */}
+        <section className="p-4 rounded-[var(--radius-lg)] bg-[var(--bg-card)] border border-[var(--border-color)] space-y-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Allowlisted Sites ({(stats.allowlistedHosts || []).length})
+          </h2>
+          {(!stats.allowlistedHosts || stats.allowlistedHosts.length === 0) ? (
+            <p className="text-xs text-[var(--text-muted)] py-1">
+              No sites are exempted. Click the lock icon in the address bar on any website to pause Shield for that host.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {stats.allowlistedHosts.map((host) => (
+                <div
+                  key={host}
+                  className="flex items-center justify-between p-2.5 rounded-[var(--radius-md)] bg-[var(--bg-surface)] text-xs"
+                >
+                  <span className="font-mono text-xs truncate">{host}</span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void toggleSiteAllowlist(host)}
+                  >
+                    Re-enable Shield
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Recently Blocked Requests */}

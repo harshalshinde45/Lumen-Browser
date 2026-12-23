@@ -382,6 +382,7 @@ export interface LumenAPI {
     pin: (tabId: string) => Promise<TabsSnapshot>;
     mute: (tabId: string) => Promise<TabsSnapshot>;
     suspend: (tabId: string) => Promise<TabsSnapshot>;
+    suspendInactive: () => Promise<TabsSnapshot>;
     reorder: (fromIndex: number, toIndex: number) => Promise<TabsSnapshot>;
     restoreClosed: () => Promise<TabsSnapshot>;
     navigate: (tabId: string, rawInput: string, searchEngine?: string) => Promise<TabsSnapshot>;
@@ -437,6 +438,7 @@ export interface LumenAPI {
     getPrivacyStats: () => Promise<PrivacyStats>;
     setTrackerBlocking: (enabled: boolean) => Promise<PrivacyStats>;
     toggleSiteAllowlist: (host: string) => Promise<PrivacyStats>;
+    refreshFilters: () => Promise<PrivacyStats>;
     listPermissions: () => Promise<SitePermissionRecord[]>;
     revokePermission: (origin: string, permission: string) => Promise<SitePermissionRecord[]>;
     listCookieDomains: () => Promise<CookieDomainSummary[]>;

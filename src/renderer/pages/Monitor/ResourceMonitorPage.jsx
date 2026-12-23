@@ -37,6 +37,12 @@ export default function ResourceMonitorPage() {
     void fetchMetrics();
   };
 
+  const handleSuspendAllBackground = async () => {
+    if (!window.lumen?.tabs?.suspendInactive) return;
+    await window.lumen.tabs.suspendInactive();
+    void fetchMetrics();
+  };
+
   const handleClose = async (tabId) => {
     await closeTab(tabId);
     void fetchMetrics();
@@ -44,6 +50,7 @@ export default function ResourceMonitorPage() {
 
   const activeCount =
     metrics?.tabs?.filter((t) => t.status === 'active' || t.status === 'split' || t.status === 'background').length || 0;
+  const backgroundCount = metrics?.tabs?.filter((t) => t.status === 'background').length || 0;
   const suspendedCount = metrics?.tabs?.filter((t) => t.status === 'suspended').length || 0;
 
   return (
@@ -52,9 +59,19 @@ export default function ResourceMonitorPage() {
       title="Resource Monitor"
       subtitle="Real Electron & Chromium OS process memory and CPU telemetry"
       actions={
-        <Button variant="secondary" size="sm" onClick={() => void fetchMetrics()}>
-          <RefreshCw size={13} /> Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={backgroundCount === 0}
+            onClick={() => void handleSuspendAllBackground()}
+          >
+            <Moon size={13} /> Suspend Background ({backgroundCount})
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => void fetchMetrics()}>
+            <RefreshCw size={13} /> Refresh
+          </Button>
+        </div>
       }
     >
       <div className="flex-1 overflow-y-auto custom-scrollbar space-y-5 pb-4">
