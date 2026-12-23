@@ -1,20 +1,24 @@
 appId: com.lumen.browser
 productName: Lumen Browser
 directories:
+  buildResources: build
   output: dist
 files:
   - out/**/*
   - package.json
 mac:
+  icon: build/icon.png
   category: public.app-category.productivity
   target:
     - dmg
     - zip
   hardenedRuntime: true
 win:
+  icon: build/icon.png
   target:
     - nsis
 linux:
+  icon: build/icon.png
   category: Network
   target:
     - AppImage

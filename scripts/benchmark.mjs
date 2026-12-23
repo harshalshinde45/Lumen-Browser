@@ -5,13 +5,31 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
 /**
- * Real Electron performance benchmark for Lumen Browser 2.0 (Section 6).
+ * Reproducible Electron performance benchmark for Lumen Browser 2.0.
  * Measures:
- * - Cold application startup time (launch -> first window DOM ready)
- * - New tab creation latency
+ * - Cold startup & warm startup (launch -> first window DOM ready)
+ * - New tab creation latency & tab switch latency
  * - Real OS memory (app.getAppMetrics workingSetSize) at 5, 10, 20, and 30 open tabs
- * - Real memory reclamation after suspending inactive background tabs
+ * - Real memory reclamation after suspending 29 inactive background tabs
+ * - SQLite history search latency
  */
+async function launchAndMeasureStartup(mainEntry, dataDir) {
+  const t0 = performance.now();
+  const app = await electron.launch({
+    args: [mainEntry],
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      LUMEN_SESSION_DIR: dataDir,
+      LUMEN_OFFLINE_ADBLOCK: '1',
+    },
+  });
+  const page = await app.firstWindow();
+  await page.waitForLoadState('domcontentloaded');
+  const ms = Math.round(performance.now() - t0);
+  return { app, page, ms };
+}
+
 async function runBenchmark() {
   const dataDir = mkdtempSync(join(tmpdir(), 'lumen-bench-'));
   const mainEntry = resolve(process.cwd(), 'out/main/index.js');
@@ -32,24 +50,28 @@ async function runBenchmark() {
     });
   });
 
-  const t0 = performance.now();
-  const app = await electron.launch({
-    args: [mainEntry],
-    env: { ...process.env, NODE_ENV: 'production', LUMEN_SESSION_DIR: dataDir },
-  });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
-  const startupMs = Math.round(performance.now() - t0);
+  // 1. Cold startup (fresh profile)
+  const cold = await launchAndMeasureStartup(mainEntry, dataDir);
+  const coldStartupMs = cold.ms;
+  await cold.page.waitForTimeout(250);
+  await cold.app.close();
 
-  // Wait briefly for initial renderer hydration
+  // 2. Warm startup (existing SQLite profile)
+  const warm = await launchAndMeasureStartup(mainEntry, dataDir);
+  const warmStartupMs = warm.ms;
+  const { app, page } = warm;
+
   await page.waitForTimeout(300);
   const baselineMetrics = await page.evaluate(() => window.lumen.tabs.getMetrics());
 
-  // Navigate first tab so tab 1 is a web tab
+  // Measure single navigation latency
+  const tNav0 = performance.now();
   await page.evaluate(async (url) => {
     const snap = await window.lumen.tabs.getState();
     await window.lumen.tabs.navigate(snap.activeTabId, `${url}/tab-1`);
   }, baseUrl);
+  await page.waitForTimeout(150);
+  const navigationIpcMs = Math.round((performance.now() - tNav0) * 10) / 10;
 
   const milestones = [5, 10, 20, 30];
   const results = [];
@@ -67,7 +89,6 @@ async function runBenchmark() {
       tabCreationSamples.push(performance.now() - tTab0);
     }
 
-    // Wait for newly created tabs to settle loading
     await page.waitForTimeout(700);
     const metrics = await page.evaluate(() => window.lumen.tabs.getMetrics());
     results.push({
@@ -78,6 +99,18 @@ async function runBenchmark() {
       suspendedTabs: metrics.tabs.filter((t) => t.isSuspended).length,
     });
   }
+
+  // Measure tab-switch latency across 10 switches
+  const tabSwitchSamples = [];
+  const snapAll = await page.evaluate(() => window.lumen.tabs.getState());
+  for (let i = 0; i < Math.min(10, snapAll.tabs.length); i++) {
+    const targetId = snapAll.tabs[i].id;
+    const ts0 = performance.now();
+    await page.evaluate((id) => window.lumen.tabs.select(id), targetId);
+    tabSwitchSamples.push(performance.now() - ts0);
+  }
+  const avgTabSwitchMs =
+    Math.round((tabSwitchSamples.reduce((a, b) => a + b, 0) / tabSwitchSamples.length) * 10) / 10;
 
   // Suspend all inactive tabs at 30 tabs and measure reclaimed memory
   const tSuspend0 = performance.now();
@@ -96,7 +129,7 @@ async function runBenchmark() {
   const avgNewTabMs =
     Math.round((tabCreationSamples.reduce((a, b) => a + b, 0) / tabCreationSamples.length) * 10) / 10;
 
-  // Measure SQLite history search performance across 200 entries
+  // Measure SQLite history search performance
   const tSearch0 = performance.now();
   const histResult = await page.evaluate(() => window.lumen.data.listHistory({ query: 'tab-1', limit: 100 }));
   const historySearchMs = Math.round((performance.now() - tSearch0) * 10) / 10;
@@ -107,10 +140,13 @@ async function runBenchmark() {
 
   const report = {
     platform: `${process.platform} (${process.arch})`,
-    electron: process.versions.electron || '45.8.2',
-    startupMs,
+    node: process.version,
+    coldStartupMs,
+    warmStartupMs,
     baselineMemoryMB: baselineMetrics.totalMemoryMB,
+    navigationIpcMs,
     avgNewTabCreateMs: avgNewTabMs,
+    avgTabSwitchMs,
     historySearchMs,
     historySearchMatches: histResult.length,
     tabScaling: results,
@@ -119,6 +155,7 @@ async function runBenchmark() {
       totalMemoryMB: afterSuspendMetrics.totalMemoryMB,
       processCount: afterSuspendMetrics.processCount,
       suspendedTabs: afterSuspendMetrics.tabs.filter((t) => t.isSuspended).length,
+      reclaimedMB: Math.max(0, (results[results.length - 1]?.totalMemoryMB || 0) - afterSuspendMetrics.totalMemoryMB),
     },
   };
 

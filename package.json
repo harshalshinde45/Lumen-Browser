@@ -2,6 +2,7 @@
   "name": "lumen-browser",
   "private": true,
   "version": "2.0.0",
+  "author": "Lumen Browser Contributors",
   "description": "Lumen Browser 2.0 — Next-Generation Desktop Browser",
   "type": "module",
   "main": "./out/main/index.js",
@@ -15,7 +16,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "electron-vite build && vitest run --config vitest.e2e.config.ts",
-    "benchmark": "electron-vite build && node scripts/benchmark.mjs"
+    "benchmark": "electron-vite build && node scripts/benchmark.mjs",
+    "benchmark:compare": "electron-vite build && node scripts/compare-browsers.mjs",
+    "package:dir": "electron-vite build && electron-builder --dir",
+    "package:mac": "electron-vite build && electron-builder --mac",
+    "package:win": "electron-vite build && electron-builder --win",
+    "package:linux": "electron-vite build && electron-builder --linux"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
@@ -32,6 +38,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.19",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "eslint": "^9.39.2",
     "eslint-plugin-react-hooks": "^7.0.1",
