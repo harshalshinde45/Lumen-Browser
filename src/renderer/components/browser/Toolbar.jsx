@@ -4,7 +4,7 @@ import {
   SlidersHorizontal, Square, Download, ChevronUp, ChevronDown, Shield, Puzzle,
   Columns2, EyeOff, Eye, BookOpen, Command, ArrowLeftRight, MoreHorizontal, PanelLeft
 } from 'lucide-react';
-import { isInternalUrl, normalizeAddressInput } from '@shared/url';
+import { isInternalUrl, normalizeAddressInput, resolveInternalPanelId } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
 import useTabs from '../../hooks/useTabs';
 import { buildSuggestions } from './OmniboxDropdown';
@@ -50,15 +50,25 @@ export default function Toolbar({
   const [findMatches, setFindMatches] = useState({ active: 0, total: 0 });
   const inputRef = useRef(null);
   const findInputRef = useRef(null);
+  const selectTimerRef = useRef(null);
 
   const activeDownloadsCount = (downloads || []).filter((d) => d.status === 'active').length;
   const zoomPercent = Math.round((activeTab?.zoomFactor ?? 1) * 100);
 
+  const activePanelUrl =
+    activeSidebarId && activeSidebarId !== 'home' && activeSidebarId !== 'customize'
+      ? `lumen://${activeSidebarId === 'monitor' ? 'resources' : activeSidebarId}`
+      : null;
+
   useEffect(() => {
     if (!isFocused) {
-      setInputValue(isInternalUrl(activeTab?.url) ? '' : activeTab.url);
+      if (activePanelUrl) {
+        setInputValue(activePanelUrl);
+      } else {
+        setInputValue(isInternalUrl(activeTab?.url) ? '' : activeTab.url);
+      }
     }
-  }, [activeTab?.url, activeTabId, isFocused]);
+  }, [activeTab?.url, activeTabId, activePanelUrl, isFocused]);
 
   useEffect(() => {
     if (isFocused && inputValue.trim()) {
@@ -126,6 +136,13 @@ export default function Toolbar({
       const normalized = normalizeAddressInput(val, settings.searchEngine);
       if (!normalized) return;
 
+      const panelId = resolveInternalPanelId(normalized.url);
+      if (panelId && panelId !== 'home') {
+        setActiveSidebarId(panelId);
+        inputRef.current?.blur();
+        return;
+      }
+
       navigateActiveTab(val, { searchEngine: settings.searchEngine });
       setActiveSidebarId(isInternalUrl(normalized.url) ? 'home' : null);
       inputRef.current?.blur();
@@ -136,7 +153,12 @@ export default function Toolbar({
   const handleSelect = useCallback(
     (value) => {
       if (!value) return;
+      if (selectTimerRef.current) {
+        clearTimeout(selectTimerRef.current);
+        selectTimerRef.current = null;
+      }
       const actual = value.startsWith('__search__') ? value.slice(10) : value;
+      setIsFocused(false);
       setShowDropdown(false);
       setSuggestions([]);
       setInputValue(actual);
@@ -156,14 +178,24 @@ export default function Toolbar({
 
   const handleFocus = () => {
     setIsFocused(true);
-    setTimeout(() => inputRef.current?.select(), 25);
+    if (selectTimerRef.current) clearTimeout(selectTimerRef.current);
+    selectTimerRef.current = setTimeout(() => {
+      selectTimerRef.current = null;
+      if (document.activeElement === inputRef.current) {
+        inputRef.current?.select();
+      }
+    }, 25);
   };
 
   const handleBlur = () => {
+    if (selectTimerRef.current) {
+      clearTimeout(selectTimerRef.current);
+      selectTimerRef.current = null;
+    }
     setIsFocused(false);
     setShowDropdown(false);
     setActiveIndex(-1);
-    setInputValue(isInternalUrl(activeTab?.url) ? '' : activeTab?.url || '');
+    setInputValue(activePanelUrl || (isInternalUrl(activeTab?.url) ? '' : activeTab?.url || ''));
   };
 
   const handleKeyDown = (e) => {
@@ -232,7 +264,7 @@ export default function Toolbar({
       {/* Layer B: Dedicated Navigation Toolbar (44px) — Address bar is always prominent */}
       <nav
         aria-label="Browser navigation"
-        className={`h-[44px] flex items-center justify-between gap-2 px-3 ${
+        className={`h-[44px] flex items-center justify-between gap-1.5 lg:gap-2 px-2 lg:px-3 ${
           !showHorizontalTabBar ? 'app-drag' : ''
         } ${isFocusMode && isMac ? 'pl-20' : ''}`}
       >
@@ -354,14 +386,14 @@ export default function Toolbar({
             </>
           ) : (
             <>
-              {/* Secondary quick actions: cleanly hidden below 1024px (always accessible via Browser Menu & shortcuts) */}
+              {/* Secondary quick actions: cleanly hidden below 1280px (always accessible via Browser Menu & shortcuts) */}
               {onOpenCommandPalette && (
                 <button
                   type="button"
                   onClick={onOpenCommandPalette}
                   aria-label="Quick Commands"
                   title="Quick Commands & Unified Search (Cmd/Ctrl+K)"
-                  className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                  className="hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                 >
                   <Command size={15} />
                 </button>
@@ -374,7 +406,7 @@ export default function Toolbar({
                   aria-label={splitTab ? 'Close Split View' : 'Toggle Split View'}
                   aria-pressed={Boolean(splitTab)}
                   title={splitTab ? 'Close Split View (Cmd/Ctrl+Shift+S)' : 'Split View (Cmd/Ctrl+Shift+S)'}
-                  className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                  className={`hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                     splitTab
                       ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -390,7 +422,7 @@ export default function Toolbar({
                   onClick={onToggleFocusMode}
                   aria-label="Enter Focus Mode"
                   title="Focus Mode (Cmd/Ctrl+Shift+F)"
-                  className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                  className="hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                 >
                   <EyeOff size={15} />
                 </button>
@@ -425,7 +457,7 @@ export default function Toolbar({
                 aria-label="Downloads"
                 aria-pressed={activeSidebarId === 'downloads'}
                 title="Downloads"
-                className={`relative h-8 w-8 inline-flex items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                className={`relative hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                   activeSidebarId === 'downloads'
                     ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -443,7 +475,7 @@ export default function Toolbar({
                 aria-label="Extensions"
                 aria-pressed={activeSidebarId === 'extensions'}
                 title="Extensions"
-                className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                   activeSidebarId === 'extensions'
                     ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -458,7 +490,7 @@ export default function Toolbar({
                 aria-label="Customize Appearance"
                 aria-pressed={activeSidebarId === 'customize'}
                 title="Customize"
-                className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                className={`hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
                   activeSidebarId === 'customize'
                     ? 'text-[var(--accent)] bg-[var(--bg-active)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -533,7 +565,22 @@ export default function Toolbar({
               {splitTab.isLoading ? ' (Loading...)' : ''}
             </span>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <label className="hidden sm:flex items-center gap-1.5 mr-1 text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
+              <span className="sr-only">Split view pane ratio</span>
+              <input
+                type="range"
+                aria-label="Resize split view panes"
+                min={25}
+                max={75}
+                step={1}
+                value={Math.round((splitRatio || 0.5) * 100)}
+                onChange={(e) => void setSplitRatio(Number(e.target.value) / 100)}
+                className="w-20 h-1 rounded-full bg-[var(--border-color)] cursor-ew-resize"
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>{Math.round((splitRatio || 0.5) * 100)}/{100 - Math.round((splitRatio || 0.5) * 100)}</span>
+            </label>
             {[
               { label: '40/60', value: 0.4 },
               { label: '50/50', value: 0.5 },

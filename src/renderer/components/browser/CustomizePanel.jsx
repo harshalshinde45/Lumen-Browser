@@ -1,5 +1,4 @@
 import React, { useContext } from 'react';
-import { motion } from 'framer-motion';
 import { X, Palette, Moon, Sun, Monitor, Check } from 'lucide-react';
 import { BrowserContext } from '../../context/BrowserContext';
 import Switch from '../ui/Switch';
@@ -71,13 +70,9 @@ export default function CustomizePanel() {
   );
 
   return (
-    <motion.aside
+    <aside
       aria-label="Customize Appearance"
-      initial={{ width: 0, opacity: 0 }}
-      animate={{ width: 312, opacity: 1 }}
-      exit={{ width: 0, opacity: 0 }}
-      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-      className="h-full w-[312px] shrink-0 bg-[var(--bg-surface)] border-l border-[var(--border-color)] flex flex-col z-20 text-[var(--text-primary)] overflow-hidden"
+      className="h-full w-[312px] shrink-0 bg-[var(--bg-surface)] border-l border-[var(--border-color)] flex flex-col z-20 text-[var(--text-primary)] overflow-hidden transition-[width,opacity] duration-150 ease-out"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 h-[44px] border-b border-[var(--border-color)] shrink-0">
@@ -268,6 +263,6 @@ export default function CustomizePanel() {
           ))}
         </Section>
       </div>
-    </motion.aside>
+    </aside>
   );
 }

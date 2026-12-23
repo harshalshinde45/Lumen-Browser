@@ -1,6 +1,6 @@
 import React, { useContext, useState, useRef, useCallback, useMemo } from 'react';
-import { Search, Mic, Plus, X, Pencil, Shield, Clock } from 'lucide-react';
-import { isInternalUrl, normalizeAddressInput } from '@shared/url';
+import { Search, Plus, X, Pencil, Shield, Clock } from 'lucide-react';
+import { isInternalUrl, normalizeAddressInput, resolveInternalPanelId } from '@shared/url';
 
 import WeatherWidget from '../../components/widgets/WeatherWidget';
 import NotesWidget from '../../components/widgets/NotesWidget';
@@ -170,6 +170,13 @@ export default function NewTabPage() {
       const normalized = normalizeAddressInput(val, settings.searchEngine);
       if (!normalized) return;
 
+      const panelId = resolveInternalPanelId(normalized.url);
+      if (panelId && panelId !== 'home') {
+        setActiveSidebarId(panelId);
+        searchRef.current?.blur();
+        return;
+      }
+
       navigateActiveTab(val, { searchEngine: settings.searchEngine });
       if (!isInternalUrl(normalized.url)) {
         setActiveSidebarId(null);
@@ -188,27 +195,6 @@ export default function NewTabPage() {
   const openShortcut = (shortcut) => {
     navigateActiveTab(shortcut.url, { searchEngine: settings.searchEngine });
     setActiveSidebarId(null);
-  };
-
-  const handleVoiceSearch = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      searchRef.current?.focus();
-      return;
-    }
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript;
-      if (transcript) {
-        setSearchQuery(transcript);
-        navigate(transcript);
-      }
-    };
-    recognition.onerror = () => searchRef.current?.focus();
-    recognition.start();
   };
 
   const recentSites = useMemo(() => {
@@ -292,18 +278,9 @@ export default function NewTabPage() {
             placeholder={`Search the web with ${settings.searchEngineName || 'Google'} or enter a URL...`}
             className="flex-1 min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
           />
-          <span className="hidden sm:inline-flex px-2 py-0.5 mr-2 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
+          <span className="hidden sm:inline-flex px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
             {settings.searchEngineName || 'Google'}
           </span>
-          <button
-            type="button"
-            onClick={handleVoiceSearch}
-            aria-label="Voice search"
-            title="Voice search"
-            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
-          >
-            <Mic size={15} />
-          </button>
         </div>
       </form>
 

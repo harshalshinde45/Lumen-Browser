@@ -336,8 +336,8 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.CHOOSE_DIR, (event) => {
-    const { downloadManager } = resolveManagedWindow(event, windowManager);
-    return downloadManager.chooseDownloadDir();
+    const { window, downloadManager } = resolveManagedWindow(event, windowManager);
+    return downloadManager.chooseDownloadDir(window);
   });
 
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.GET_DIR, (event) => {
@@ -423,8 +423,8 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.EXTENSIONS.INSTALL_PICKER, (event) => {
-    const { extensionManager } = resolveManagedWindow(event, windowManager);
-    return extensionManager.installFromPicker();
+    const { window, extensionManager } = resolveManagedWindow(event, windowManager);
+    return extensionManager.installFromPicker(window);
   });
 
   ipcMain.handle(IPC_CHANNELS.EXTENSIONS.INSTALL_PATH, (event, dirPath: unknown) => {
@@ -448,8 +448,8 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.EXTENSIONS.OPEN_POPUP, (event, id: unknown) => {
-    const { extensionManager } = resolveManagedWindow(event, windowManager);
-    extensionManager.openPopup(validateNonEmptyString(id, 'extension.id', 128));
+    const { window, extensionManager } = resolveManagedWindow(event, windowManager);
+    extensionManager.openPopup(validateNonEmptyString(id, 'extension.id', 128), window);
   });
 
   // ── Profiles & Private Browsing IPC ───────────────────────────────────
@@ -668,19 +668,52 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
   ipcMain.handle(IPC_CHANNELS.DATA.SHORTCUTS_SAVE, (event, items: unknown) => {
     const { repository } = resolveManagedWindow(event, windowManager);
     if (!Array.isArray(items) || items.length > 200) throw new Error('Invalid shortcuts list');
-    return repository.saveShortcuts(items as ShortcutItem[]);
+    const validated: ShortcutItem[] = items.map((raw, i) => {
+      if (!raw || typeof raw !== 'object') throw new Error(`Invalid shortcut at index ${i}`);
+      const obj = raw as Record<string, unknown>;
+      return {
+        id: validateNonEmptyString(obj.id, 'shortcut.id', 128),
+        title: validateNonEmptyString(obj.title, 'shortcut.title', 200),
+        url: validateNonEmptyString(obj.url, 'shortcut.url', 2048),
+        domain: typeof obj.domain === 'string' ? obj.domain.slice(0, 256) : '',
+      };
+    });
+    return repository.saveShortcuts(validated);
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.TASKS_SAVE, (event, items: unknown) => {
     const { repository } = resolveManagedWindow(event, windowManager);
     if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid tasks list');
-    return repository.saveTasks(items as TaskItem[]);
+    const validated: TaskItem[] = items.map((raw, i) => {
+      if (!raw || typeof raw !== 'object') throw new Error(`Invalid task at index ${i}`);
+      const obj = raw as Record<string, unknown>;
+      return {
+        id: validateNonEmptyString(obj.id, 'task.id', 128),
+        text: validateNonEmptyString(obj.text, 'task.text', 500),
+        completed: Boolean(obj.completed),
+        category: typeof obj.category === 'string' ? obj.category.slice(0, 64) : 'General',
+        priority: typeof obj.priority === 'string' ? obj.priority.slice(0, 32) : 'medium',
+        createdAt: typeof obj.createdAt === 'string' ? obj.createdAt.slice(0, 64) : new Date().toISOString(),
+      };
+    });
+    return repository.saveTasks(validated);
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.NOTES_SAVE, (event, items: unknown) => {
     const { repository } = resolveManagedWindow(event, windowManager);
     if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid notes list');
-    return repository.saveNotes(items as NoteItem[]);
+    const validated: NoteItem[] = items.map((raw, i) => {
+      if (!raw || typeof raw !== 'object') throw new Error(`Invalid note at index ${i}`);
+      const obj = raw as Record<string, unknown>;
+      return {
+        id: validateNonEmptyString(obj.id, 'note.id', 128),
+        title: typeof obj.title === 'string' ? obj.title.slice(0, 200) : '',
+        content: typeof obj.content === 'string' ? obj.content.slice(0, 20000) : '',
+        category: typeof obj.category === 'string' ? obj.category.slice(0, 64) : 'General',
+        updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt.slice(0, 64) : new Date().toISOString(),
+      };
+    });
+    return repository.saveNotes(validated);
   });
 
   ipcMain.handle(IPC_CHANNELS.DATA.CLEAR_BROWSING_DATA, (event, options: unknown) => {
@@ -746,6 +779,60 @@ export function registerIpcHandlers(windowManager: WindowManager): void {
     showNativeBrowserMenu(managed.window, managed.tabManager, {
       createWindow: () => windowManager.createMainWindow({ restoreSession: false, profileId: managed.profile.id }),
       createPrivateWindow: () => windowManager.createMainWindow({ isPrivate: true }),
+    });
+  });
+
+  // ── Spaces & Spatial Canvas IPC ──────────────────────────────────────
+  const VALID_NODE_TYPES = new Set(['tab', 'note', 'bookmark', 'group']);
+
+  ipcMain.handle(IPC_CHANNELS.SPACES.GET_CANVAS, (event, spaceId: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    return repository.getSpaceCanvas(validateNonEmptyString(spaceId, 'spaceId', 128));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SPACES.UPSERT_NODE, (event, raw: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid spatial node');
+    const obj = raw as Record<string, unknown>;
+    const nodeType =
+      typeof obj.nodeType === 'string' && VALID_NODE_TYPES.has(obj.nodeType)
+        ? (obj.nodeType as 'tab' | 'note' | 'bookmark' | 'group')
+        : 'note';
+    return repository.upsertSpatialNode({
+      id: validateNonEmptyString(obj.id, 'node.id', 128),
+      spaceId: validateNonEmptyString(obj.spaceId, 'node.spaceId', 128),
+      nodeType,
+      refId: typeof obj.refId === 'string' ? obj.refId.slice(0, 128) : '',
+      title: typeof obj.title === 'string' ? obj.title.slice(0, 240) : '',
+      url: typeof obj.url === 'string' ? obj.url.slice(0, 2048) : '',
+      content: typeof obj.content === 'string' ? obj.content.slice(0, 10000) : '',
+      x: typeof obj.x === 'number' && Number.isFinite(obj.x) ? obj.x : 0,
+      y: typeof obj.y === 'number' && Number.isFinite(obj.y) ? obj.y : 0,
+      width: typeof obj.width === 'number' && Number.isFinite(obj.width) ? obj.width : 260,
+      height: typeof obj.height === 'number' && Number.isFinite(obj.height) ? obj.height : 160,
+      zIndex: typeof obj.zIndex === 'number' && Number.isFinite(obj.zIndex) ? obj.zIndex : 1,
+      collapsed: Boolean(obj.collapsed),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SPACES.DELETE_NODE, (event, spaceId: unknown, nodeId: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    return repository.deleteSpatialNode(
+      validateNonEmptyString(spaceId, 'spaceId', 128),
+      validateNonEmptyString(nodeId, 'nodeId', 128)
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SPACES.SAVE_LAYOUT, (event, raw: unknown) => {
+    const { repository } = resolveManagedWindow(event, windowManager);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid canvas layout');
+    const obj = raw as Record<string, unknown>;
+    return repository.saveCanvasLayout({
+      spaceId: validateNonEmptyString(obj.spaceId, 'layout.spaceId', 128),
+      viewportX: typeof obj.viewportX === 'number' && Number.isFinite(obj.viewportX) ? obj.viewportX : 0,
+      viewportY: typeof obj.viewportY === 'number' && Number.isFinite(obj.viewportY) ? obj.viewportY : 0,
+      viewportZoom: typeof obj.viewportZoom === 'number' && Number.isFinite(obj.viewportZoom) ? obj.viewportZoom : 1,
+      gridSnap: obj.gridSnap !== false,
     });
   });
 

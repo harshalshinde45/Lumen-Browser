@@ -22,6 +22,33 @@ const LOCALHOST_REGEX = /^localhost(:\d+)?(\/.*)?$/i;
 const IPV4_REGEX = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/;
 const DOMAIN_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}(:\d+)?(\/.*)?$/;
 
+export const INTERNAL_PANEL_ROUTES: Record<string, string> = {
+  newtab: 'home',
+  home: 'home',
+  bookmarks: 'bookmarks',
+  history: 'history',
+  downloads: 'downloads',
+  settings: 'settings',
+  privacy: 'privacy',
+  passwords: 'passwords',
+  extensions: 'extensions',
+  monitor: 'monitor',
+  resources: 'monitor',
+  snapshots: 'snapshots',
+  canvas: 'canvas',
+  spaces: 'canvas',
+  help: 'help',
+  about: 'about',
+};
+
+export function resolveInternalPanelId(url: string | undefined | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim().toLowerCase();
+  if (!trimmed.startsWith('lumen://')) return null;
+  const slug = trimmed.replace(/^lumen:\/\//, '').split(/[/?#]/)[0] || 'newtab';
+  return INTERNAL_PANEL_ROUTES[slug] ?? 'home';
+}
+
 export function isInternalUrl(url: string | undefined | null): boolean {
   if (!url) return true;
   return INTERNAL_SCHEME_REGEX.test(url.trim());

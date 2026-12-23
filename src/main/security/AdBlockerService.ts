@@ -1,4 +1,7 @@
-import { BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, session } from 'electron';
+import { existsSync, mkdirSync } from 'fs';
+import { readFile, writeFile } from 'fs/promises';
+import { dirname, join } from 'path';
 import { ElectronBlocker, Request } from '@ghostery/adblocker-electron';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type { BlockedRequestEntry, PrivacyStats } from '@shared/types';
@@ -58,17 +61,20 @@ const BASELINE_FILTER_RULES = `
 `.trim();
 
 export class AdBlockerService {
-  private readonly hostWindow: BrowserWindow;
+  private readonly windows = new Set<BrowserWindow>();
   private readonly partition: string;
   private readonly repository: BrowserRepository | null;
   private readonly isPrivate: boolean;
   private blocker: ElectronBlocker;
+  private engineName = 'Ghostery Adblocker (Offline Baseline — 46 core rules)';
   private enabled: boolean;
   private totalBlocked = 0;
   private allowlistedHosts = new Set<string>();
   private recentBlocked: BlockedRequestEntry[] = [];
   private boundSession: Electron.Session | null = null;
   private isDestroyed = false;
+  private filterAbortController: AbortController | null = null;
+  private filterFetchTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: {
     hostWindow: BrowserWindow;
@@ -76,7 +82,7 @@ export class AdBlockerService {
     repository: BrowserRepository | null;
     isPrivate: boolean;
   }) {
-    this.hostWindow = options.hostWindow;
+    this.windows.add(options.hostWindow);
     this.partition = options.partition;
     this.repository = options.repository;
     this.isPrivate = options.isPrivate;
@@ -91,6 +97,50 @@ export class AdBlockerService {
 
     this.blocker = ElectronBlocker.parse(BASELINE_FILTER_RULES);
     this.attachToSession();
+    this.scheduleFullFilterLists();
+  }
+
+  private scheduleFullFilterLists(): void {
+    if (this.isDestroyed || process.env['LUMEN_OFFLINE_ADBLOCK'] === '1') return;
+    const cachePath = join(app.getPath('userData'), 'adblocker-cache', 'ads-and-tracking.bin');
+    if (existsSync(cachePath)) {
+      void this.loadFullFilterLists(cachePath);
+      return;
+    }
+    // Defer initial network download slightly so cold startup & first navigation stay instantaneous
+    this.filterFetchTimer = setTimeout(() => {
+      this.filterFetchTimer = null;
+      void this.loadFullFilterLists(cachePath);
+    }, 2500);
+  }
+
+  private async loadFullFilterLists(cachePath: string): Promise<void> {
+    if (this.isDestroyed || process.env['LUMEN_OFFLINE_ADBLOCK'] === '1') return;
+    const controller = new AbortController();
+    this.filterAbortController = controller;
+    try {
+      const cacheDir = dirname(cachePath);
+      if (!existsSync(cacheDir)) {
+        mkdirSync(cacheDir, { recursive: true });
+      }
+      const abortAwareFetch: typeof fetch = (input, init) =>
+        fetch(input, { ...init, signal: controller.signal });
+      const prebuilt = await ElectronBlocker.fromPrebuiltAdsAndTracking(abortAwareFetch, {
+        path: cachePath,
+        read: readFile,
+        write: writeFile,
+      });
+      if (this.isDestroyed) return;
+      this.blocker = prebuilt;
+      this.engineName = 'Ghostery Adblocker (EasyList + EasyPrivacy — cached)';
+      this.emitStats();
+    } catch {
+      // Remain cleanly on the synchronous 46-rule offline baseline when network is unavailable or aborted
+    } finally {
+      if (this.filterAbortController === controller) {
+        this.filterAbortController = null;
+      }
+    }
   }
 
   private attachToSession(): void {
@@ -161,9 +211,24 @@ export class AdBlockerService {
     this.emitStats();
   }
 
+  public attachWindow(win: BrowserWindow): void {
+    this.windows.add(win);
+  }
+
+  public detachWindow(win: BrowserWindow): void {
+    this.windows.delete(win);
+  }
+
   private emitStats(): void {
-    if (this.isDestroyed || this.hostWindow.isDestroyed()) return;
-    this.hostWindow.webContents.send(IPC_CHANNELS.SECURITY.STATS_UPDATED, this.getStats());
+    if (this.isDestroyed) return;
+    const stats = this.getStats();
+    for (const win of Array.from(this.windows)) {
+      if (win.isDestroyed()) {
+        this.windows.delete(win);
+        continue;
+      }
+      win.webContents.send(IPC_CHANNELS.SECURITY.STATS_UPDATED, stats);
+    }
   }
 
   public getStats(): PrivacyStats {
@@ -172,7 +237,7 @@ export class AdBlockerService {
       totalBlocked: this.totalBlocked,
       allowlistedHosts: Array.from(this.allowlistedHosts),
       recentBlocked: this.recentBlocked.slice(0, 30),
-      engineName: 'Ghostery Adblocker Engine (EasyList + EasyPrivacy core)',
+      engineName: this.engineName,
     };
   }
 
@@ -200,6 +265,12 @@ export class AdBlockerService {
 
   public destroy(): void {
     this.isDestroyed = true;
+    if (this.filterFetchTimer) {
+      clearTimeout(this.filterFetchTimer);
+      this.filterFetchTimer = null;
+    }
+    this.filterAbortController?.abort();
+    this.filterAbortController = null;
     if (this.boundSession) {
       this.boundSession.webRequest.onBeforeRequest(null);
       this.boundSession = null;

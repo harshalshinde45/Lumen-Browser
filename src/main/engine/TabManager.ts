@@ -1,16 +1,14 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, WebContentsView, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, clipboard, dialog, Menu, WebContentsView, type MenuItemConstructorOptions } from 'electron';
 import { writeFileSync } from 'fs';
 import { IPC_CHANNELS } from '@shared/ipcChannels';
 import type {
   FindResultEvent,
   HistoryVisitEvent,
   NavigationError,
-  ProcessMetricEntry,
   ReaderArticle,
   ResourceMetricsSnapshot,
   SessionSnapshotMeta,
   TabGroup,
-  TabResourceEntry,
   TabState,
   TabsSnapshot,
   ViewportBounds,
@@ -25,6 +23,8 @@ import {
 } from '@shared/url';
 import type { PersistedClosedTab, PersistedSession, SessionStore } from './SessionStore';
 import type { BrowserRepository } from '../data/BrowserRepository';
+import { collectResourceMetrics } from './ProcessMetricsService';
+import { extractReaderArticleFromContents } from './SmartReaderExtractor';
 
 interface ManagedTab {
   state: TabState;
@@ -399,6 +399,14 @@ export class TabManager {
         managed.state.title = title.trim();
         if (!this.isPrivate) {
           this.repository?.updateLatestHistoryTitle(managed.state.url, managed.state.title);
+          if (!this.hostWindow.isDestroyed() && !isInternalUrl(managed.state.url)) {
+            this.hostWindow.webContents.send(IPC_CHANNELS.TABS.HISTORY_VISIT, {
+              tabId,
+              url: managed.state.url,
+              title: managed.state.title,
+              visitedAt: new Date().toISOString(),
+            });
+          }
         }
         this.emitState(true);
       }
@@ -920,6 +928,15 @@ export class TabManager {
   }
 
   public suspendIdleTabs(now = Date.now()): number {
+    let effectiveSuspendMs = this.idleSuspendMs;
+    if (!this.isPrivate && this.repository) {
+      const prefMin = this.repository.getAllPreferences().autoSuspendMinutes;
+      if (typeof prefMin === 'number') {
+        if (prefMin <= 0) return 0; // Auto-suspend explicitly disabled in Settings
+        effectiveSuspendMs = prefMin * 60 * 1000;
+      }
+    }
+
     let suspendedCount = 0;
     for (const managed of this.tabs) {
       if (
@@ -933,7 +950,7 @@ export class TabManager {
       ) {
         continue;
       }
-      if (now - managed.state.lastActiveAt >= this.idleSuspendMs) {
+      if (now - managed.state.lastActiveAt >= effectiveSuspendMs) {
         this.destroyTabView(managed);
         managed.state.isSuspended = true;
         managed.state.isLoading = false;
@@ -1343,130 +1360,17 @@ export class TabManager {
     if (!managed?.view || managed.view.webContents.isDestroyed() || managed.isShowingInternalOrigin) {
       return null;
     }
-
-    const script = `(() => {
-      const root = document.querySelector('article') || document.querySelector('main') || document.querySelector('[role="main"]') || document.body;
-      if (!root) return null;
-      const clone = root.cloneNode(true);
-      clone.querySelectorAll('script, style, noscript, iframe, nav, footer, aside, header, form, button, svg, [aria-hidden="true"]').forEach(el => el.remove());
-
-      const blocks = [];
-      const seen = new Set();
-      const nodes = clone.querySelectorAll('h1, h2, h3, p, blockquote, li');
-      nodes.forEach((node) => {
-        const text = (node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
-        if (!text) return;
-        const tag = node.tagName.toLowerCase();
-        if ((tag === 'p' || tag === 'li') && text.length < 25) return;
-        if (seen.has(text)) return;
-        seen.add(text);
-        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'p' || tag === 'blockquote' || tag === 'li') {
-          blocks.push({ type: tag, text });
-        }
-      });
-
-      const title =
-        (document.querySelector('meta[property="og:title"]')?.getAttribute('content')) ||
-        (document.querySelector('article h1, main h1, h1')?.textContent || '').trim() ||
-        document.title ||
-        location.hostname;
-      const byline =
-        (document.querySelector('meta[name="author"]')?.getAttribute('content')) ||
-        (document.querySelector('[rel="author"], .author, .byline')?.textContent || '').trim() ||
-        '';
-      const siteName =
-        (document.querySelector('meta[property="og:site_name"]')?.getAttribute('content')) ||
-        location.hostname.replace(/^www\\./, '');
-      const excerpt =
-        (document.querySelector('meta[name="description"]')?.getAttribute('content')) ||
-        (blocks.find(b => b.type === 'p')?.text || '').slice(0, 220);
-
-      const fullText = blocks.map(b => b.text).join(' ');
-      const wordCount = fullText ? fullText.split(/\\s+/).filter(Boolean).length : 0;
-      const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 220));
-
-      return {
-        title: title.slice(0, 240),
-        byline: byline.slice(0, 120),
-        siteName: siteName.slice(0, 120),
-        url: location.href,
-        excerpt,
-        wordCount,
-        readingTimeMinutes,
-        blocks: blocks.slice(0, 250),
-      };
-    })()`;
-
-    try {
-      const result = (await managed.view.webContents.executeJavaScript(script, true)) as ReaderArticle | null;
-      if (!result || !Array.isArray(result.blocks)) return null;
-      return result;
-    } catch {
-      return null;
-    }
+    return extractReaderArticleFromContents(managed.view.webContents);
   }
 
   public getResourceMetrics(): ResourceMetricsSnapshot {
-    const appMetrics = app.getAppMetrics();
-    const pidMap = new Map<number, { memoryMB: number; cpuPercent: number }>();
-
-    let totalMemoryMB = 0;
-    let totalCpuPercent = 0;
-
-    const processes: ProcessMetricEntry[] = appMetrics.map((m) => {
-      const memMB = Math.round(((m.memory?.workingSetSize || 0) / 1024) * 10) / 10;
-      const cpu = Math.round((m.cpu?.percentCPUUsage || 0) * 10) / 10;
-      totalMemoryMB += memMB;
-      totalCpuPercent += cpu;
-      pidMap.set(m.pid, { memoryMB: memMB, cpuPercent: cpu });
-      return {
-        pid: m.pid,
-        type: m.type,
-        name: m.name || m.type,
-        memoryMB: memMB,
-        cpuPercent: cpu,
-      };
+    return collectResourceMetrics({
+      tabs: this.tabs,
+      activeTabId: this.activeTabId,
+      splitTabId: this.splitTabId,
+      lastLeftBounds: this.lastLeftBounds,
+      lastRightBounds: this.lastRightBounds,
     });
-
-    const tabs: TabResourceEntry[] = this.tabs.map((managed) => {
-      const isInternal = isInternalUrl(managed.state.url) || managed.isShowingInternalOrigin;
-      const hasLiveView = Boolean(managed.view && !managed.view.webContents.isDestroyed());
-      const osPid = hasLiveView ? managed.view!.webContents.getOSProcessId() : null;
-      const proc = osPid !== null ? pidMap.get(osPid) : undefined;
-
-      let status: TabResourceEntry['status'] = 'background';
-      if (isInternal) status = 'internal';
-      else if (managed.state.isSuspended || !hasLiveView) status = 'suspended';
-      else if (managed.state.id === this.activeTabId) status = 'active';
-      else if (managed.state.id === this.splitTabId) status = 'split';
-
-      return {
-        tabId: managed.state.id,
-        title: managed.state.title,
-        url: managed.state.url,
-        workspaceId: managed.state.workspaceId,
-        status,
-        osPid,
-        memoryMB: proc?.memoryMB ?? 0,
-        cpuPercent: proc?.cpuPercent ?? 0,
-        isSuspended: managed.state.isSuspended,
-        isAudible: managed.state.isAudible,
-      };
-    });
-
-    return {
-      capturedAt: new Date().toISOString(),
-      totalMemoryMB: Math.round(totalMemoryMB * 10) / 10,
-      totalCpuPercent: Math.round(totalCpuPercent * 10) / 10,
-      processCount: processes.length,
-      splitLayout: {
-        active: Boolean(this.lastLeftBounds && this.lastRightBounds),
-        leftBounds: this.lastLeftBounds ? { ...this.lastLeftBounds } : null,
-        rightBounds: this.lastRightBounds ? { ...this.lastRightBounds } : null,
-      },
-      tabs,
-      processes: processes.sort((a, b) => b.memoryMB - a.memoryMB),
-    };
   }
 
   public listSessionSnapshots(): SessionSnapshotMeta[] {

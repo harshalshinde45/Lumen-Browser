@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync } from 'fs';
 import { dirname } from 'path';
 
 interface Migration {
@@ -171,6 +171,54 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_snapshots_created ON session_snapshots(created_at DESC);
     `,
   },
+  {
+    version: 6,
+    name: 'spatial_canvas_and_normalized_sessions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS canvas_layouts (
+        space_id TEXT PRIMARY KEY,
+        viewport_x REAL NOT NULL DEFAULT 0,
+        viewport_y REAL NOT NULL DEFAULT 0,
+        viewport_zoom REAL NOT NULL DEFAULT 1,
+        grid_snap INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS spatial_nodes (
+        id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        node_type TEXT NOT NULL,
+        ref_id TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '',
+        x REAL NOT NULL DEFAULT 0,
+        y REAL NOT NULL DEFAULT 0,
+        width REAL NOT NULL DEFAULT 260,
+        height REAL NOT NULL DEFAULT 160,
+        z_index INTEGER NOT NULL DEFAULT 1,
+        collapsed INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_spatial_nodes_space ON spatial_nodes(space_id);
+
+      CREATE TABLE IF NOT EXISTS session_tabs (
+        id TEXT PRIMARY KEY,
+        session_key TEXT NOT NULL DEFAULT 'primary',
+        url TEXT NOT NULL,
+        title TEXT NOT NULL,
+        favicon TEXT NOT NULL DEFAULT '',
+        workspace_id TEXT NOT NULL DEFAULT 'w-study',
+        group_id TEXT,
+        is_pinned INTEGER NOT NULL DEFAULT 0,
+        is_muted INTEGER NOT NULL DEFAULT 0,
+        is_suspended INTEGER NOT NULL DEFAULT 0,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_session_tabs_key ON session_tabs(session_key, sort_order);
+    `,
+  },
 ];
 
 export class LumenDatabase {
@@ -189,6 +237,7 @@ export class LumenDatabase {
 
     this.db = new DatabaseSync(dbPath);
     this.db.exec('PRAGMA journal_mode = WAL;');
+    this.db.exec('PRAGMA busy_timeout = 5000;');
     this.db.exec('PRAGMA synchronous = NORMAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.runMigrations();
@@ -208,8 +257,19 @@ export class LumenDatabase {
       .all() as Array<{ version: number }>;
     const applied = new Set(appliedRows.map((r) => r.version));
 
-    for (const migration of MIGRATIONS) {
-      if (applied.has(migration.version)) continue;
+    const pending = MIGRATIONS.filter((m) => !applied.has(m.version));
+    if (pending.length > 0 && applied.size > 0 && this.dbPath !== ':memory:' && existsSync(this.dbPath)) {
+      const bakPath = `${this.dbPath}.pre-v${pending[0].version}.bak`;
+      if (!existsSync(bakPath)) {
+        try {
+          copyFileSync(this.dbPath, bakPath);
+        } catch {
+          // Best-effort backup; never block migration
+        }
+      }
+    }
+
+    for (const migration of pending) {
       this.db.exec('BEGIN TRANSACTION;');
       try {
         this.db.exec(migration.sql);
@@ -228,6 +288,9 @@ export class LumenDatabase {
     if (this.closed) return;
     this.closed = true;
     try {
+      if (this.dbPath !== ':memory:') {
+        this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      }
       this.db.close();
     } catch {
       // Ignore close errors during shutdown

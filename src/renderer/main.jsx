@@ -1,6 +1,5 @@
 import React, { useContext } from 'react';
 import ReactDOM from 'react-dom/client';
-import { MotionConfig } from 'framer-motion';
 
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
@@ -17,13 +16,11 @@ import { TabsProvider } from './context/TabsContext';
 function AppShell() {
   const { settings, addHistoryEntry } = useContext(BrowserContext);
   return (
-    <MotionConfig reducedMotion={settings.animationsEnabled ? 'user' : 'always'}>
-      <TabsProvider settings={settings} onHistoryVisit={addHistoryEntry}>
-        <ErrorBoundary name="Lumen Browser">
-          <App />
-        </ErrorBoundary>
-      </TabsProvider>
-    </MotionConfig>
+    <TabsProvider settings={settings} onHistoryVisit={addHistoryEntry}>
+      <ErrorBoundary name="Lumen Browser">
+        <App />
+      </ErrorBoundary>
+    </TabsProvider>
   );
 }
 

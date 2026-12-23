@@ -14,13 +14,13 @@ import NewTabPage from '../../pages/Home/NewTabPage';
 import BookmarksPage from '../../pages/Bookmarks/BookmarksPage';
 import HistoryPage from '../../pages/History/HistoryPage';
 import DownloadsPage from '../../pages/Downloads/DownloadsPage';
-import ThemePage from '../../pages/Theme/ThemePage';
 import SettingsPage from '../../pages/Settings/SettingsPage';
 import PrivacyDashboardPage from '../../pages/Privacy/PrivacyDashboardPage';
 import PasswordsPage from '../../pages/Passwords/PasswordsPage';
 import ExtensionsPage from '../../pages/Extensions/ExtensionsPage';
 import ResourceMonitorPage from '../../pages/Monitor/ResourceMonitorPage';
 import SnapshotsPage from '../../pages/Snapshots/SnapshotsPage';
+import SpatialCanvasPage from '../../pages/Canvas/SpatialCanvasPage';
 import HelpPage from '../../pages/Help/HelpPage';
 import AboutPage from '../../pages/About/AboutPage';
 
@@ -33,13 +33,13 @@ function InternalPage({ id }) {
     case 'bookmarks':      return <BookmarksPage />;
     case 'history':        return <HistoryPage />;
     case 'downloads':      return <DownloadsPage />;
-    case 'theme-selector': return <ThemePage />;
     case 'settings':       return <SettingsPage />;
     case 'privacy':        return <PrivacyDashboardPage />;
     case 'passwords':      return <PasswordsPage />;
     case 'extensions':     return <ExtensionsPage />;
     case 'monitor':        return <ResourceMonitorPage />;
     case 'snapshots':      return <SnapshotsPage />;
+    case 'canvas':         return <SpatialCanvasPage />;
     case 'help':           return <HelpPage />;
     case 'about':          return <AboutPage />;
     default:               return <NewTabPage />;
@@ -48,7 +48,7 @@ function InternalPage({ id }) {
 
 const OVERLAY_PANEL_IDS = new Set([
   'history', 'bookmarks', 'settings', 'privacy', 'passwords', 'extensions',
-  'monitor', 'snapshots', 'theme-selector', 'downloads', 'help', 'about',
+  'monitor', 'snapshots', 'canvas', 'downloads', 'help', 'about',
 ]);
 
 export default function BrowserWindow() {
@@ -247,13 +247,27 @@ export default function BrowserWindow() {
     setViewportVisible(showNativeWebView);
   }, [showNativeWebView, setViewportVisible]);
 
+  const safeWallpaperStyle = (() => {
+    const raw = typeof settings.wallpaper === 'string' ? settings.wallpaper.trim() : '';
+    if (!raw) return undefined;
+    if (/^linear-gradient\([a-zA-Z0-9#%,.\s-]+\)$/.test(raw)) return raw;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        const encoded = encodeURI(parsed.href).replace(/[()'"]/g, '');
+        return `url("${encoded}")`;
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  })();
+
   return (
     <div
       className="relative w-screen h-screen overflow-hidden bg-[var(--bg-app)] flex select-none text-[var(--text-primary)] font-sans transition-colors"
       style={{
-        backgroundImage: settings.wallpaper && settings.wallpaper.startsWith('linear-gradient')
-          ? settings.wallpaper
-          : settings.wallpaper ? `url(${settings.wallpaper})` : undefined,
+        backgroundImage: safeWallpaperStyle,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}

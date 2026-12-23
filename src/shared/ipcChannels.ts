@@ -131,6 +131,12 @@ export const IPC_CHANNELS = {
     NOTES_SAVE: 'lumen:data:notes-save',
     CLEAR_BROWSING_DATA: 'lumen:data:clear-browsing-data',
   },
+  SPACES: {
+    GET_CANVAS: 'lumen:spaces:get-canvas',
+    UPSERT_NODE: 'lumen:spaces:upsert-node',
+    DELETE_NODE: 'lumen:spaces:delete-node',
+    SAVE_LAYOUT: 'lumen:spaces:save-layout',
+  },
   APP: {
     GET_INFO: 'lumen:app:get-info',
   },

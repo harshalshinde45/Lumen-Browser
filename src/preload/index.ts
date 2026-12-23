@@ -163,6 +163,12 @@ const lumenAPI: LumenAPI = {
     saveNotes: (items) => ipcRenderer.invoke(IPC_CHANNELS.DATA.NOTES_SAVE, items),
     clearBrowsingData: (options) => ipcRenderer.invoke(IPC_CHANNELS.DATA.CLEAR_BROWSING_DATA, options),
   },
+  spaces: {
+    getCanvas: (spaceId) => ipcRenderer.invoke(IPC_CHANNELS.SPACES.GET_CANVAS, spaceId),
+    upsertNode: (node) => ipcRenderer.invoke(IPC_CHANNELS.SPACES.UPSERT_NODE, node),
+    deleteNode: (spaceId, nodeId) => ipcRenderer.invoke(IPC_CHANNELS.SPACES.DELETE_NODE, spaceId, nodeId),
+    saveLayout: (layout) => ipcRenderer.invoke(IPC_CHANNELS.SPACES.SAVE_LAYOUT, layout),
+  },
   app: {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP.GET_INFO),
   },

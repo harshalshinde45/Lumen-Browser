@@ -278,6 +278,18 @@ export default function CommandPalette({
     setSelectedIdx(0);
   }, [query]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onGlobalKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const executeItem = (item) => {

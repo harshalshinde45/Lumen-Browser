@@ -1,7 +1,24 @@
-import { app } from 'electron';
+import { app, crashReporter } from 'electron';
+import { join } from 'path';
 import { WindowManager } from './window/WindowManager';
 import { buildApplicationMenu } from './window/MenuBuilder';
 import { registerIpcHandlers } from './ipc/registerHandlers';
+
+// Isolate Electron userData & Chromium session partitions whenever a custom session dir is supplied
+if (process.env['LUMEN_SESSION_DIR']) {
+  app.setPath('userData', join(process.env['LUMEN_SESSION_DIR'], 'electron-user-data'));
+}
+
+// Local-only crash diagnostics (never uploads without explicit consent)
+try {
+  crashReporter.start({
+    productName: 'Lumen Browser',
+    companyName: 'Lumen',
+    uploadToServer: false,
+  });
+} catch {
+  // Non-fatal in headless/CI environments
+}
 
 const windowManager = new WindowManager();
 

@@ -3,6 +3,7 @@ import {
   normalizeAddressInput,
   isSafeNavigationUrl,
   isLikelyUrl,
+  resolveInternalPanelId,
   SEARCH_ENGINES,
 } from '@shared/url';
 
@@ -54,12 +55,17 @@ describe('URL vs Search detection (@shared/url)', () => {
     expect(isSafeNavigationUrl('lumen://newtab')).toBe(true);
   });
 
-  it('handles internal lumen:// URLs cleanly', () => {
+  it('handles internal lumen:// URLs and panel routing cleanly', () => {
     expect(normalizeAddressInput('lumen://newtab')).toEqual({
       url: 'lumen://newtab',
       isSearch: false,
       displayTitle: 'New Tab',
     });
+    expect(resolveInternalPanelId('lumen://settings')).toBe('settings');
+    expect(resolveInternalPanelId('lumen://canvas')).toBe('canvas');
+    expect(resolveInternalPanelId('lumen://resources')).toBe('monitor');
+    expect(resolveInternalPanelId('lumen://privacy')).toBe('privacy');
+    expect(resolveInternalPanelId('https://example.com')).toBeNull();
   });
 
   it('does not treat invalid IP octets as URLs', () => {

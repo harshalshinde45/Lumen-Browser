@@ -13,7 +13,7 @@ interface ActiveDownloadEntry {
 }
 
 export class DownloadManager {
-  private readonly hostWindow: BrowserWindow;
+  private readonly windows = new Set<BrowserWindow>();
   private readonly partition: string;
   private readonly repository: BrowserRepository | null;
   private readonly isPrivate: boolean;
@@ -28,7 +28,7 @@ export class DownloadManager {
     repository: BrowserRepository | null;
     isPrivate: boolean;
   }) {
-    this.hostWindow = options.hostWindow;
+    this.windows.add(options.hostWindow);
     this.partition = options.partition;
     this.repository = options.repository;
     this.isPrivate = options.isPrivate;
@@ -148,9 +148,34 @@ export class DownloadManager {
     this.repository.upsertDownload(record);
   }
 
+  public attachWindow(win: BrowserWindow): void {
+    this.windows.add(win);
+  }
+
+  public detachWindow(win: BrowserWindow): void {
+    this.windows.delete(win);
+  }
+
+  private resolveActiveWindow(preferred?: BrowserWindow): BrowserWindow | undefined {
+    if (preferred && !preferred.isDestroyed()) return preferred;
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && !focused.isDestroyed() && this.windows.has(focused)) return focused;
+    for (const w of Array.from(this.windows)) {
+      if (!w.isDestroyed()) return w;
+      this.windows.delete(w);
+    }
+    return undefined;
+  }
+
   private emitUpdated(): void {
-    if (this.hostWindow.isDestroyed()) return;
-    this.hostWindow.webContents.send(IPC_CHANNELS.DOWNLOADS.UPDATED, this.list());
+    const items = this.list();
+    for (const win of Array.from(this.windows)) {
+      if (win.isDestroyed()) {
+        this.windows.delete(win);
+        continue;
+      }
+      win.webContents.send(IPC_CHANNELS.DOWNLOADS.UPDATED, items);
+    }
   }
 
   public list(): DownloadRecord[] {
@@ -234,12 +259,19 @@ export class DownloadManager {
     return this.downloadDir;
   }
 
-  public async chooseDownloadDir(): Promise<string | null> {
-    const res = await dialog.showOpenDialog(this.hostWindow, {
-      title: 'Choose Default Download Folder',
-      defaultPath: this.downloadDir,
-      properties: ['openDirectory', 'createDirectory'],
-    });
+  public async chooseDownloadDir(preferredWindow?: BrowserWindow): Promise<string | null> {
+    const parentWin = this.resolveActiveWindow(preferredWindow);
+    const res = parentWin
+      ? await dialog.showOpenDialog(parentWin, {
+          title: 'Choose Default Download Folder',
+          defaultPath: this.downloadDir,
+          properties: ['openDirectory', 'createDirectory'],
+        })
+      : await dialog.showOpenDialog({
+          title: 'Choose Default Download Folder',
+          defaultPath: this.downloadDir,
+          properties: ['openDirectory', 'createDirectory'],
+        });
     if (res.canceled || res.filePaths.length === 0) return null;
     this.downloadDir = res.filePaths[0];
     if (!this.isPrivate && this.repository) {

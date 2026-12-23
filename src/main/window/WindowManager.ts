@@ -5,13 +5,14 @@ import type { ProfileChangedEvent, ProfileRecord, TabsSnapshot, WindowState } fr
 import type { BrowserRepository } from '../data/BrowserRepository';
 import type { LumenDatabase } from '../data/Database';
 import { TabManager } from '../engine/TabManager';
-import { DownloadManager } from '../downloads/DownloadManager';
+import type { DownloadManager } from '../downloads/DownloadManager';
 import { ProfileManager } from '../profiles/ProfileManager';
-import { AdBlockerService } from '../security/AdBlockerService';
-import { PermissionManager } from '../security/PermissionManager';
-import { SecretStore } from '../security/SecretStore';
-import { SiteDataService } from '../security/SiteDataService';
-import { ExtensionManager } from '../extensions/ExtensionManager';
+import type { AdBlockerService } from '../security/AdBlockerService';
+import type { PermissionManager } from '../security/PermissionManager';
+import type { SecretStore } from '../security/SecretStore';
+import type { SiteDataService } from '../security/SiteDataService';
+import type { ExtensionManager } from '../extensions/ExtensionManager';
+import { SessionServiceRegistry } from '../security/SessionServiceRegistry';
 
 export interface ManagedWindow {
   window: BrowserWindow;
@@ -31,6 +32,7 @@ export interface ManagedWindow {
 
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindow>();
+  private readonly sessionServices = new SessionServiceRegistry();
   private profileManager: ProfileManager | null = null;
 
   public getProfileManager(): ProfileManager {
@@ -94,6 +96,18 @@ export class WindowManager {
     });
 
     const webContentsId = win.webContents.id;
+
+    // Harden Chrome renderer against unintended top-level navigation or popup windows
+    const devUrl = process.env['ELECTRON_RENDERER_URL'];
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (event, targetUrl) => {
+      const allowedDev = devUrl && targetUrl.startsWith(devUrl);
+      const allowedFile = targetUrl.startsWith('file://');
+      if (!allowedDev && !allowedFile) {
+        event.preventDefault();
+      }
+    });
+
     const tabManager = new TabManager(win, {
       partition: ctx.profile.partition,
       repository: ctx.repository,
@@ -101,32 +115,9 @@ export class WindowManager {
       isPrivate,
     });
 
-    const downloadManager = new DownloadManager({
-      hostWindow: win,
+    const bundle = this.sessionServices.acquire({
       partition: ctx.profile.partition,
-      repository: ctx.repository,
-      isPrivate,
-    });
-
-    const adBlocker = new AdBlockerService({
-      hostWindow: win,
-      partition: ctx.profile.partition,
-      repository: ctx.repository,
-      isPrivate,
-    });
-
-    const permissionManager = new PermissionManager({
-      hostWindow: win,
-      partition: ctx.profile.partition,
-      repository: ctx.repository,
-      isPrivate,
-    });
-
-    const secretStore = new SecretStore(ctx.repository);
-    const siteDataService = new SiteDataService(ctx.profile.partition);
-    const extensionManager = new ExtensionManager({
-      hostWindow: win,
-      partition: ctx.profile.partition,
+      window: win,
       repository: ctx.repository,
       isPrivate,
     });
@@ -134,12 +125,12 @@ export class WindowManager {
     const managed: ManagedWindow = {
       window: win,
       tabManager,
-      downloadManager,
-      adBlocker,
-      permissionManager,
-      secretStore,
-      siteDataService,
-      extensionManager,
+      downloadManager: bundle.downloadManager,
+      adBlocker: bundle.adBlocker,
+      permissionManager: bundle.permissionManager,
+      secretStore: bundle.secretStore,
+      siteDataService: bundle.siteDataService,
+      extensionManager: bundle.extensionManager,
       repository: ctx.repository,
       profile: ctx.profile,
       isPrivate,
@@ -163,9 +154,7 @@ export class WindowManager {
     });
 
     win.on('closed', () => {
-      managed.adBlocker.destroy();
-      managed.permissionManager.destroy();
-      managed.downloadManager.destroy();
+      this.sessionServices.release(managed.profile.partition, win);
       managed.tabManager.destroy();
       if (managed.privateDatabase) {
         managed.privateDatabase.close();
@@ -173,7 +162,6 @@ export class WindowManager {
       this.windows.delete(webContentsId);
     });
 
-    const devUrl = process.env['ELECTRON_RENDERER_URL'];
     if (devUrl) {
       void win.loadURL(devUrl);
     } else {
@@ -204,10 +192,9 @@ export class WindowManager {
     const targetProfile = pm.setActiveProfile(profileId);
     const nextCtx = pm.openProfileContext(targetProfile.id);
 
-    // Tear down previous profile managers cleanly
-    managed.adBlocker.destroy();
-    managed.permissionManager.destroy();
-    managed.downloadManager.destroy();
+    // Release window from previous partition's shared session services cleanly
+    const prevPartition = managed.profile.partition;
+    this.sessionServices.release(prevPartition, managed.window);
     managed.tabManager.destroy();
 
     const nextTabManager = new TabManager(managed.window, {
@@ -217,23 +204,9 @@ export class WindowManager {
       isPrivate: false,
     });
 
-    const nextDownloadManager = new DownloadManager({
-      hostWindow: managed.window,
+    const nextBundle = this.sessionServices.acquire({
       partition: nextCtx.profile.partition,
-      repository: nextCtx.repository,
-      isPrivate: false,
-    });
-
-    const nextAdBlocker = new AdBlockerService({
-      hostWindow: managed.window,
-      partition: nextCtx.profile.partition,
-      repository: nextCtx.repository,
-      isPrivate: false,
-    });
-
-    const nextPermissionManager = new PermissionManager({
-      hostWindow: managed.window,
-      partition: nextCtx.profile.partition,
+      window: managed.window,
       repository: nextCtx.repository,
       isPrivate: false,
     });
@@ -241,17 +214,12 @@ export class WindowManager {
     managed.profile = nextCtx.profile;
     managed.repository = nextCtx.repository;
     managed.tabManager = nextTabManager;
-    managed.downloadManager = nextDownloadManager;
-    managed.adBlocker = nextAdBlocker;
-    managed.permissionManager = nextPermissionManager;
-    managed.secretStore = new SecretStore(nextCtx.repository);
-    managed.siteDataService = new SiteDataService(nextCtx.profile.partition);
-    managed.extensionManager = new ExtensionManager({
-      hostWindow: managed.window,
-      partition: nextCtx.profile.partition,
-      repository: nextCtx.repository,
-      isPrivate: false,
-    });
+    managed.downloadManager = nextBundle.downloadManager;
+    managed.adBlocker = nextBundle.adBlocker;
+    managed.permissionManager = nextBundle.permissionManager;
+    managed.secretStore = nextBundle.secretStore;
+    managed.siteDataService = nextBundle.siteDataService;
+    managed.extensionManager = nextBundle.extensionManager;
 
     if (!managed.window.isDestroyed()) {
       managed.window.setTitle(`Lumen Browser — ${nextCtx.profile.name}`);
@@ -262,8 +230,8 @@ export class WindowManager {
       managed.window.webContents.send(IPC_CHANNELS.PROFILES.CHANGED, changedPayload);
       managed.window.webContents.send(IPC_CHANNELS.WINDOW.STATE_UPDATED, this.getWindowState(managed));
       managed.window.webContents.send(IPC_CHANNELS.TABS.STATE_UPDATED, nextTabManager.getSnapshot());
-      managed.window.webContents.send(IPC_CHANNELS.DOWNLOADS.UPDATED, nextDownloadManager.list());
-      managed.window.webContents.send(IPC_CHANNELS.SECURITY.STATS_UPDATED, nextAdBlocker.getStats());
+      managed.window.webContents.send(IPC_CHANNELS.DOWNLOADS.UPDATED, nextBundle.downloadManager.list());
+      managed.window.webContents.send(IPC_CHANNELS.SECURITY.STATS_UPDATED, nextBundle.adBlocker.getStats());
     }
 
     return {
@@ -311,6 +279,7 @@ export class WindowManager {
       }
       managed.privateDatabase?.close();
     }
+    this.sessionServices.destroyAll();
     this.profileManager?.closeAll();
   }
 }

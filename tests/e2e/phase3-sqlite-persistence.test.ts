@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import type { HydratedBrowserData, LumenAPI } from '@shared/types';
+import { waitUntil } from './helpers/waitUntil';
 
 type LumenWindow = Window & { lumen: LumenAPI };
 
@@ -67,13 +68,14 @@ describe('Phase 3: SQLite Browser Data Persistence Across Restart (Live E2E)', (
     });
 
     // Wait for example.com navigation to complete and log to SQLite history
-    await page.waitForFunction(
-      async () => {
-        const w = window as unknown as LumenWindow;
-        const hist = await w.lumen.data.listHistory({ query: 'example.com' });
-        return hist.length >= 1;
-      },
-      { timeout: 15000 }
+    await waitUntil(
+      () =>
+        page.evaluate(async () => {
+          const w = window as unknown as LumenWindow;
+          const hist = await w.lumen.data.listHistory({ query: 'example.com' });
+          return hist.length >= 1;
+        }),
+      15000
     );
 
     // Also record a real web search query

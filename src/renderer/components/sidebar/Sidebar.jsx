@@ -1,9 +1,8 @@
 import React, { useContext, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   Home, Download, Plus, FileText, Monitor, Package, Play, Users, X,
   Folder, Pin, Trash2, Pencil, Sparkles, Camera, Activity, Search,
-  Bookmark, History, Settings
+  Bookmark, History, Settings, LayoutGrid
 } from 'lucide-react';
 import { isInternalUrl } from '@shared/url';
 import { BrowserContext } from '../../context/BrowserContext';
@@ -122,11 +121,10 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
     }`;
 
   return (
-    <motion.aside
+    <aside
       aria-label="Browser sidebar"
-      animate={{ width: isCollapsed ? collapsedWidth : expandedWidth }}
-      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-      className="h-full bg-[var(--bg-surface)] border-r border-[var(--border-color)] select-none shrink-0 flex flex-col overflow-hidden text-[var(--text-primary)] z-10"
+      style={{ width: isCollapsed ? collapsedWidth : expandedWidth }}
+      className="h-full bg-[var(--bg-surface)] border-r border-[var(--border-color)] select-none shrink-0 flex flex-col overflow-hidden text-[var(--text-primary)] z-10 transition-[width] duration-150 ease-out"
     >
       {/* Brand Header (clears macOS traffic lights cleanly via IPC platform check) */}
       <div
@@ -514,6 +512,16 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
       <div className="px-2 py-2 border-t border-[var(--border-color)] space-y-0.5 shrink-0">
         <button
           type="button"
+          onClick={() => handleTogglePanel('canvas')}
+          aria-label="Space Canvas"
+          title="Space Canvas (lumen://canvas)"
+          className={navItemClass(activeSidebarId === 'canvas')}
+        >
+          <LayoutGrid size={14} aria-hidden="true" className="shrink-0" />
+          {!isCollapsed && <span className="ml-2.5 truncate">Space Canvas</span>}
+        </button>
+        <button
+          type="button"
           onClick={() => handleTogglePanel('snapshots')}
           aria-label="Session Snapshots"
           title="Session Snapshots"
@@ -550,6 +558,6 @@ export default function Sidebar({ onOpenOrganizeModal, platform = 'darwin' }) {
         verticalTabs={Boolean(settings.verticalTabs)}
         onToggleVerticalTabs={() => updateSettings({ verticalTabs: !settings.verticalTabs })}
       />
-    </motion.aside>
+    </aside>
   );
 }

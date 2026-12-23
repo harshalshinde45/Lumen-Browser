@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import type { DownloadRecord, FindResultEvent, LumenAPI, TabsSnapshot } from '@shared/types';
+import { waitUntil } from './helpers/waitUntil';
 
 type LumenWindow = Window & { lumen: LumenAPI };
 
@@ -128,13 +129,14 @@ describe('Phase 5: Real Downloads Manager & Browser Tools (Live E2E)', () => {
       await w.lumen.tabs.navigate(snap.activeTabId, dlUrl);
     }, `${baseUrl}/download`);
 
-    await page.waitForFunction(
-      async () => {
-        const w = window as unknown as LumenWindow;
-        const list: DownloadRecord[] = await w.lumen.downloads.list();
-        return list.some((d) => d.filename === 'lumen-test-file.txt' && d.status === 'completed');
-      },
-      { timeout: 10000 }
+    await waitUntil(
+      () =>
+        page.evaluate(async () => {
+          const w = window as unknown as LumenWindow;
+          const list: DownloadRecord[] = await w.lumen.downloads.list();
+          return list.some((d) => d.filename === 'lumen-test-file.txt' && d.status === 'completed');
+        }),
+      10000
     );
 
     const savedFile = join(downloadDir, 'lumen-test-file.txt');

@@ -1,7 +1,10 @@
 import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import { SEARCH_ENGINES as SHARED_SEARCH_ENGINES, DEFAULT_SEARCH_ENGINE_URL, INTERNAL_NEWTAB_URL } from '@shared/url';
-import { profilesData } from '../data/mockData';
 import { themes } from '../data/themes';
+
+const DEFAULT_PROFILES_FALLBACK = [
+  { id: 'default', name: 'Personal', avatar: '🏠', color: '#8065E8', isActive: true },
+];
 
 export const BrowserContext = createContext(null);
 export const SEARCH_ENGINES = SHARED_SEARCH_ENGINES;
@@ -45,6 +48,7 @@ const DEFAULT_SETTINGS = {
   sidebarWidth: 240,
   isSidebarCollapsed: false,
   verticalTabs: false,
+  autoSuspendMinutes: 30,
   homepage: INTERNAL_NEWTAB_URL,
   searchEngine: DEFAULT_SEARCH_ENGINE_URL,
   searchEngineName: 'Google',
@@ -88,7 +92,7 @@ export function BrowserProvider({ children }) {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [workspaces, setWorkspaces] = useState(DEFAULT_WORKSPACES);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState('w-study');
-  const [profiles, setProfiles] = useState(profilesData);
+  const [profiles, setProfiles] = useState(DEFAULT_PROFILES_FALLBACK);
   const [isPrivate, setIsPrivate] = useState(false);
   const [downloads, setDownloads] = useState([]);
   const [downloadDir, setDownloadDir] = useState('');

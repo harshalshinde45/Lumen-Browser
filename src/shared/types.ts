@@ -292,6 +292,37 @@ export interface AppInfo {
   platform: string;
 }
 
+export interface SpatialNode {
+  id: string;
+  spaceId: string;
+  nodeType: 'tab' | 'note' | 'bookmark' | 'group';
+  refId: string;
+  title: string;
+  url: string;
+  content: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex: number;
+  collapsed: boolean;
+  updatedAt: string;
+}
+
+export interface CanvasLayout {
+  spaceId: string;
+  viewportX: number;
+  viewportY: number;
+  viewportZoom: number;
+  gridSnap: boolean;
+  updatedAt: string;
+}
+
+export interface SpaceCanvasData {
+  layout: CanvasLayout;
+  nodes: SpatialNode[];
+}
+
 export interface ProfileMenuItem {
   id: string;
   name: string;
@@ -471,6 +502,12 @@ export interface LumenAPI {
     saveTasks: (items: TaskItem[]) => Promise<TaskItem[]>;
     saveNotes: (items: NoteItem[]) => Promise<NoteItem[]>;
     clearBrowsingData: (options: { history?: boolean; searchHistory?: boolean; bookmarks?: boolean; range?: 'all' | 'hour' | 'day' | 'week' }) => Promise<void>;
+  };
+  spaces: {
+    getCanvas: (spaceId: string) => Promise<SpaceCanvasData>;
+    upsertNode: (node: Omit<SpatialNode, 'updatedAt'>) => Promise<SpaceCanvasData>;
+    deleteNode: (spaceId: string, nodeId: string) => Promise<SpaceCanvasData>;
+    saveLayout: (layout: Omit<CanvasLayout, 'updatedAt'>) => Promise<CanvasLayout>;
   };
   app: {
     getInfo: () => Promise<AppInfo>;

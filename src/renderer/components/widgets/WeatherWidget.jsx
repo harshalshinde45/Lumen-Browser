@@ -76,8 +76,22 @@ export default function WeatherWidget() {
 
   if (loading && !weather) {
     return (
-      <GlassCard className="p-4 h-full min-h-[210px] flex items-center justify-center">
-        <div className="text-[var(--text-secondary)] text-xs animate-pulse">Loading weather...</div>
+      <GlassCard className="p-4 h-full min-h-[210px] flex flex-col justify-between">
+        <div>
+          <h3 className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1">
+            Weather
+          </h3>
+          <div className="text-xs text-[var(--text-muted)] truncate">{city.name}</div>
+        </div>
+        <div className="space-y-2.5 my-2">
+          <div className="h-8 w-20 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] animate-pulse" />
+          <div className="h-3 w-28 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] animate-pulse" />
+        </div>
+        <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-[var(--border-color)]">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-9 rounded-[var(--radius-sm)] bg-[var(--bg-hover)] animate-pulse" />
+          ))}
+        </div>
       </GlassCard>
     );
   }

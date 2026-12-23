@@ -16,7 +16,7 @@ interface ManifestShape {
 }
 
 export class ExtensionManager {
-  private readonly hostWindow: BrowserWindow;
+  private readonly windows = new Set<BrowserWindow>();
   private readonly partition: string;
   private readonly repository: BrowserRepository;
   private readonly isPrivate: boolean;
@@ -27,7 +27,7 @@ export class ExtensionManager {
     repository: BrowserRepository;
     isPrivate: boolean;
   }) {
-    this.hostWindow = options.hostWindow;
+    this.windows.add(options.hostWindow);
     this.partition = options.partition;
     this.repository = options.repository;
     this.isPrivate = options.isPrivate;
@@ -35,6 +35,25 @@ export class ExtensionManager {
     if (!this.isPrivate) {
       void this.loadEnabledFromStorage();
     }
+  }
+
+  public attachWindow(win: BrowserWindow): void {
+    this.windows.add(win);
+  }
+
+  public detachWindow(win: BrowserWindow): void {
+    this.windows.delete(win);
+  }
+
+  private resolveActiveWindow(preferred?: BrowserWindow): BrowserWindow | undefined {
+    if (preferred && !preferred.isDestroyed()) return preferred;
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && !focused.isDestroyed() && this.windows.has(focused)) return focused;
+    for (const w of Array.from(this.windows)) {
+      if (!w.isDestroyed()) return w;
+      this.windows.delete(w);
+    }
+    return undefined;
   }
 
   private getSession(): Electron.Session {
@@ -139,20 +158,59 @@ export class ExtensionManager {
     }
   }
 
-  public async installFromPicker(): Promise<{
+  public async installFromPicker(preferredWindow?: BrowserWindow): Promise<{
     installed: boolean;
     extension?: InstalledExtension;
     error?: string;
     canceled?: boolean;
   }> {
-    const res = await dialog.showOpenDialog(this.hostWindow, {
-      title: 'Load Unpacked Chromium Extension',
-      properties: ['openDirectory'],
-    });
+    const parentWin = this.resolveActiveWindow(preferredWindow);
+    const res = parentWin
+      ? await dialog.showOpenDialog(parentWin, {
+          title: 'Load Unpacked Chromium Extension',
+          properties: ['openDirectory'],
+        })
+      : await dialog.showOpenDialog({
+          title: 'Load Unpacked Chromium Extension',
+          properties: ['openDirectory'],
+        });
     if (res.canceled || res.filePaths.length === 0) {
       return { installed: false, canceled: true };
     }
-    return this.installFromPath(res.filePaths[0]);
+
+    const dirPath = res.filePaths[0];
+    const manifestPath = join(dirPath, 'manifest.json');
+    if (existsSync(manifestPath)) {
+      try {
+        const preview = JSON.parse(readFileSync(manifestPath, 'utf-8')) as ManifestShape;
+        const perms = [
+          ...(Array.isArray(preview.permissions) ? preview.permissions : []),
+          ...(Array.isArray(preview.host_permissions) ? preview.host_permissions : []),
+        ];
+        const detail = perms.length > 0
+          ? `Requested permissions:\n• ${perms.join('\n• ')}`
+          : 'No additional browser permissions declared in manifest.json.';
+        const confirmOpts = {
+          type: 'question' as const,
+          title: 'Install Unpacked Extension?',
+          message: `Install "${preview.name || 'Unnamed Extension'}" (v${preview.version || '?'})?`,
+          detail,
+          buttons: ['Install Extension', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+        };
+        const confirm = parentWin
+          ? await dialog.showMessageBox(parentWin, confirmOpts)
+          : await dialog.showMessageBox(confirmOpts);
+        if (confirm.response !== 0) {
+          return { installed: false, canceled: true };
+        }
+      } catch {
+        // Fall through to installFromPath for structured error reporting
+      }
+    }
+
+    return this.installFromPath(dirPath);
   }
 
   public async toggle(id: string): Promise<InstalledExtension[]> {
@@ -186,15 +244,26 @@ export class ExtensionManager {
     return this.list();
   }
 
-  public openPopup(id: string): void {
+  public openPopup(id: string, preferredWindow?: BrowserWindow): void {
     const target = this.list().find((e) => e.id === id);
     if (!target || !target.isLoaded || !target.popupPath || !target.electronId) return;
 
-    const popupUrl = `chrome-extension://${target.electronId}/${target.popupPath.replace(/^\/+/, '')}`;
+    const cleanPopup = target.popupPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (
+      !cleanPopup ||
+      cleanPopup.includes('..') ||
+      cleanPopup.includes('\0') ||
+      /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanPopup)
+    ) {
+      return;
+    }
+
+    const popupUrl = `chrome-extension://${target.electronId}/${cleanPopup}`;
+    const parentWin = this.resolveActiveWindow(preferredWindow);
     const popupWin = new BrowserWindow({
       width: 400,
       height: 540,
-      parent: this.hostWindow,
+      ...(parentWin ? { parent: parentWin } : {}),
       title: target.name,
       autoHideMenuBar: true,
       webPreferences: {

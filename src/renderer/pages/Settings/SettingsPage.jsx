@@ -410,6 +410,35 @@ export default function SettingsPage() {
                   style={{ accentColor: 'var(--accent)' }}
                 />
               </div>
+              <Row
+                label="Memory Saver (Auto-Suspend Idle Tabs)"
+                description="Automatically suspend inactive background tabs to reclaim Chromium RAM"
+              >
+                <div className="flex gap-1 bg-[var(--bg-surface)] p-1 rounded-[var(--radius-md)] border border-[var(--border-color)]">
+                  {[
+                    { label: 'Off', value: 0 },
+                    { label: '15m', value: 15 },
+                    { label: '30m', value: 30 },
+                    { label: '60m', value: 60 },
+                  ].map((opt) => {
+                    const current = settings.autoSuspendMinutes ?? 30;
+                    const active = current === opt.value;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => updateSettings({ autoSuspendMinutes: opt.value })}
+                        aria-pressed={active}
+                        className={`px-2 py-1 rounded-[var(--radius-sm)] text-xs font-medium ${
+                          active ? 'bg-[var(--bg-active)] text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Row>
               <Row label="Session Management" description="Save or restore complete multi-tab snapshots and inspect live tab memory">
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setActiveSidebarId('snapshots')}>

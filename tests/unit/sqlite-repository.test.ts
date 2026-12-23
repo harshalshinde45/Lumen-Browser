@@ -101,4 +101,62 @@ describe('Phase 3: SQLite LumenDatabase & BrowserRepository', () => {
     repo.clearBrowsingData({ history: true, searchHistory: true, bookmarks: false });
     expect(repo.listSearchHistory()).toHaveLength(0);
   });
+
+  it('persists SQLite v6 spatial canvas nodes, layouts, and normalized session_tabs', () => {
+    const db = new LumenDatabase(':memory:');
+    openDbs.push(db);
+    const repo = new BrowserRepository(db.db);
+
+    const initial = repo.getSpaceCanvas('w-study');
+    expect(initial.nodes).toHaveLength(0);
+    expect(initial.layout.viewportZoom).toBe(1);
+
+    const afterAdd = repo.upsertSpatialNode({
+      id: 'node-1',
+      spaceId: 'w-study',
+      nodeType: 'note',
+      refId: '',
+      title: 'Architecture Note',
+      url: '',
+      content: 'Use session-scoped singletons.',
+      x: 120,
+      y: 80,
+      width: 260,
+      height: 160,
+      zIndex: 1,
+      collapsed: false,
+    });
+    expect(afterAdd.nodes).toHaveLength(1);
+    expect(afterAdd.nodes[0].x).toBe(120);
+
+    const savedLayout = repo.saveCanvasLayout({
+      spaceId: 'w-study',
+      viewportX: 10,
+      viewportY: 20,
+      viewportZoom: 1.2,
+      gridSnap: true,
+    });
+    expect(savedLayout.viewportZoom).toBe(1.2);
+    expect(repo.getSpaceCanvas('w-study').layout.viewportZoom).toBe(1.2);
+
+    const afterDel = repo.deleteSpatialNode('w-study', 'node-1');
+    expect(afterDel.nodes).toHaveLength(0);
+
+    repo.saveSession({
+      version: 1,
+      activeTabId: 'tab-1',
+      tabs: [
+        { id: 'tab-1', url: 'https://example.com', title: 'Example', favicon: '', isPinned: true, workspaceId: 'w-study', groupId: null },
+        { id: 'tab-2', url: 'https://github.com', title: 'GitHub', favicon: '', isPinned: false, workspaceId: 'w-work', groupId: null },
+      ],
+      groups: [],
+      closedTabStack: [],
+      savedAt: new Date().toISOString(),
+    });
+    const sessionTabsCount = (
+      db.db.prepare("SELECT COUNT(*) as c FROM session_tabs WHERE session_key = 'primary'").get() as { c: number }
+    ).c;
+    expect(sessionTabsCount).toBe(2);
+    expect(repo.loadSession()?.tabs).toHaveLength(2);
+  });
 });

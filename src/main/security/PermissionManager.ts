@@ -24,7 +24,7 @@ const PERMISSION_LABELS: Record<string, string> = {
 };
 
 export class PermissionManager {
-  private readonly hostWindow: BrowserWindow;
+  private readonly windows = new Set<BrowserWindow>();
   private readonly partition: string;
   private readonly repository: BrowserRepository | null;
   private readonly isPrivate: boolean;
@@ -37,11 +37,31 @@ export class PermissionManager {
     repository: BrowserRepository | null;
     isPrivate: boolean;
   }) {
-    this.hostWindow = options.hostWindow;
+    this.windows.add(options.hostWindow);
     this.partition = options.partition;
     this.repository = options.repository;
     this.isPrivate = options.isPrivate;
     this.attach();
+  }
+
+  public attachWindow(win: BrowserWindow): void {
+    this.windows.add(win);
+  }
+
+  public detachWindow(win: BrowserWindow): void {
+    this.windows.delete(win);
+  }
+
+  private resolvePromptWindow(): BrowserWindow | null {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && !focused.isDestroyed() && this.windows.has(focused)) {
+      return focused;
+    }
+    for (const win of Array.from(this.windows)) {
+      if (!win.isDestroyed()) return win;
+      this.windows.delete(win);
+    }
+    return null;
   }
 
   private getOrigin(rawUrl: string): string {
@@ -90,14 +110,15 @@ export class PermissionManager {
         return;
       }
 
-      if (this.hostWindow.isDestroyed()) {
+      const promptWin = this.resolvePromptWindow();
+      if (!promptWin) {
         callback(false);
         return;
       }
 
       const label = PERMISSION_LABELS[permission] || permission;
       void dialog
-        .showMessageBox(this.hostWindow, {
+        .showMessageBox(promptWin, {
           type: 'question',
           title: 'Site Permission Request',
           message: `${origin} wants to access ${label}`,

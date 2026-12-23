@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'framer-motion';
 
 export default function Switch({ checked, onChange, disabled = false, label }) {
   return (
@@ -14,10 +13,8 @@ export default function Switch({ checked, onChange, disabled = false, label }) {
         checked ? 'bg-[var(--accent)]' : 'bg-[var(--border-hover)]'
       }`}
     >
-      <motion.span
-        layout
-        transition={{ type: 'spring', stiffness: 650, damping: 32 }}
-        className={`pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm ${
+      <span
+        className={`pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-150 ease-out ${
           checked ? 'translate-x-[18px]' : 'translate-x-[3px]'
         }`}
       />
